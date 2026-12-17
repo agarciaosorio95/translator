@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Viet ⇄ English translator</title>
+<meta name="claude:search" content="A Vietnamese and English (and Spanish and English) translator for the phone that takes typed text or speech from the microphone. It offers alternative phrasings, reads translations aloud and switches between regional styles such as Hanoi, Da Nang and Saigon Vietnamese or Mexican Spanish. A face-to-face mode splits the screen, with the other person's side shown upside down, like a two-way interpreter or conversation translator.">
+<meta name="theme-color" content="#f3b52f">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Viet ⇄ En">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#121417);--card:light-dark(#f6f3ee,#1c1f24);--line:light-dark(#e6e0d6,#2c3038);
+--ink:light-dark(#1a1412,#f1ece4);--mute:light-dark(#6b625a,#a8a196);
+--sun:#f3b52f;--sunInk:#1a1412;--red:light-dark(#c7321d,#e8573e);--river:#12355b;--riverInk:#f4f1ea}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Be Vietnam Pro",system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+button,select,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;min-height:44px;border-radius:12px}
+button:focus-visible,select:focus-visible,textarea:focus-visible,input:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+svg{width:22px;height:22px;flex:none}
+[hidden]{display:none!important}
+
+header{background:var(--sun);color:var(--sunInk);padding:calc(env(safe-area-inset-top) + 14px) 16px 18px}
+.wrap{max-width:620px;margin:0 auto;padding-inline:16px}
+header .wrap{padding:0}
+.top{display:flex;align-items:center;gap:10px}
+h1{font-size:clamp(22px,6.6vw,30px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.05;margin:0;font-weight:700;flex:1;letter-spacing:-.01em}
+.ib{width:44px;display:grid;place-items:center}
+.dial{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;background:rgba(26,20,18,.1);padding:4px;border-radius:14px;margin-top:14px}
+.dial button{font-weight:600;font-size:15px;line-height:1.15;padding:6px 4px}
+.dial button small{display:block;font-weight:500;font-size:12px;opacity:.75}
+.dial button[aria-pressed=true]{background:#fff;color:var(--sunInk);box-shadow:0 1px 3px rgba(0,0,0,.15)}
+
+main{padding-block:16px calc(env(safe-area-inset-bottom) + 28px)}
+.dir{display:grid;grid-template-columns:minmax(0,1fr) 52px minmax(0,1fr);align-items:center;text-align:center;font-weight:600;margin-bottom:10px}
+.dir button.sw{background:var(--card);border:1px solid var(--line)}
+.box{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:12px}
+textarea{width:100%;min-height:110px;resize:vertical;border:0;background:none;font-size:19px;line-height:1.4;padding:4px}
+textarea:focus{outline:none}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.grow{flex:1}
+.mic{width:60px;height:60px;border-radius:50%;background:var(--red);color:#fff;display:grid;place-items:center;flex:none}
+.mic svg{width:28px;height:28px}
+.mic.on{animation:pulse 1.2s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(199,50,29,.55)}100%{box-shadow:0 0 0 18px rgba(199,50,29,0)}}
+.go{background:var(--ink);color:var(--bg);font-weight:600;padding:0 22px;height:52px;border-radius:26px}
+.go:disabled{opacity:.5}
+.ghost{border:1px solid var(--line);padding:0 14px;display:inline-flex;align-items:center;gap:6px;font-weight:500;font-size:15px}
+.out{margin-top:14px;border-radius:18px;padding:16px;background:var(--river);color:var(--riverInk)}
+.out .t{font-size:26px;line-height:1.3;font-weight:600;white-space:pre-wrap;overflow-wrap:anywhere}
+.out .n{font-size:14px;opacity:.8;margin-top:6px}
+.out .row{margin-top:12px}
+.out .ghost{border-color:rgba(255,255,255,.3);color:var(--riverInk)}
+.alts{margin-top:10px;display:grid;gap:8px}
+.alt{display:block;text-align:start;width:100%;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px}
+.alt b{display:block;font-size:18px;font-weight:600;line-height:1.35}
+.alt span{display:block;font-size:13px;color:var(--mute)}
+.alt em{font-style:normal;font-weight:600;color:var(--red)}
+.cta{margin-top:18px;width:100%;height:64px;border-radius:18px;background:var(--red);color:#fff;font-weight:700;font-size:18px;display:flex;align-items:center;justify-content:center;gap:10px}
+h2{font-size:15px;font-weight:600;margin:24px 0 8px;color:var(--mute)}
+.hist{display:grid;gap:6px}
+.hist button{text-align:start;background:none;border-bottom:1px solid var(--line);border-radius:0;padding:8px 2px}
+.hist b{display:block;font-weight:500}
+.hist span{font-size:14px;color:var(--mute)}
+.hint{font-size:13px;color:var(--mute);margin:8px 2px 0}
+.spin{display:inline-block;width:18px;height:18px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:r .7s linear infinite;vertical-align:-3px}
+@keyframes r{to{transform:rotate(360deg)}}
+
+/* face to face */
+#conv{position:fixed;inset:0;z-index:20;display:grid;grid-template-rows:minmax(0,1fr) auto minmax(0,1fr);background:#0c1117}
+.half{display:flex;flex-direction:column;padding:12px 14px;min-height:0}
+.them{background:var(--sun);color:var(--sunInk);padding-bottom:calc(env(safe-area-inset-top) + 12px)}
+.them.ud{transform:rotate(180deg)}
+.me{background:var(--river);color:var(--riverInk);padding-bottom:calc(env(safe-area-inset-bottom) + 12px)}
+.feed{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:4px 2px 8px;scrollbar-width:none}
+.feed::before{content:"";margin-top:auto}
+.msg{max-width:92%;font-size:17px;line-height:1.35;opacity:.62}
+.msg.last{font-size:clamp(24px,6.6vw,34px);font-weight:600;opacity:1}
+.msg.mine{align-self:flex-end;text-align:end}
+.msg small{display:block;font-size:13px;font-weight:400;opacity:.75;margin-top:2px}
+.msg.pend{opacity:.55;font-style:italic}
+.live{min-height:1.4em;font-size:20px;font-weight:500;opacity:.8;font-style:italic;padding:0 2px 6px;overflow-wrap:anywhere}
+.ctl{display:flex;align-items:center;gap:10px}
+.ctl input{flex:1;height:48px;border-radius:24px;border:0;padding:0 16px;font-size:16px;background:rgba(255,255,255,.16);color:inherit}
+.them .ctl input{background:rgba(26,20,18,.1)}
+.ctl input::placeholder{color:inherit;opacity:.6}
+.ctl .ib{color:inherit}
+.them .mic{background:var(--sunInk);color:var(--sun)}
+.bar{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 10px;background:#0c1117;color:#f1ece4}
+.bar button{display:flex;align-items:center;gap:6px;padding:0 12px;font-size:14px;font-weight:600;color:#f1ece4}
+.bar .live-b[aria-pressed=true]{background:var(--red);color:#fff}
+.auto[aria-pressed=true]{background:rgba(26,20,18,.12)}
+.bar .auto[aria-pressed=true]{background:rgba(255,255,255,.16)}
+.bar .tag{font-size:12px;opacity:.7;white-space:nowrap}
+@media(max-width:430px){.bar .tag{display:none}.bar button{padding:0 8px}}
+.sheet{position:absolute;inset:auto 0 0 0;max-height:62%;overflow:auto;background:var(--bg);color:var(--ink);border-radius:20px 20px 0 0;padding:16px 16px calc(env(safe-area-inset-bottom) + 16px);box-shadow:0 -10px 30px rgba(0,0,0,.35);z-index:30}
+.sheet h3{margin:0;font-size:18px;flex:1}
+.sheet .sh-top{display:flex;align-items:center;gap:10px;margin-bottom:4px}
+#conv.sheet-open .me .ctl,#conv.sheet-open .me .type{visibility:hidden}
+.type{display:flex;gap:8px;margin-bottom:8px}
+.type input{flex:1;height:48px;border-radius:24px;border:0;padding:0 16px;font-size:16px;background:rgba(255,255,255,.16);color:inherit}
+.type input::placeholder{color:inherit;opacity:.6}
+.talk{display:flex;flex-direction:column;align-items:center;gap:2px}
+.me .talk .mic{width:76px;height:76px}.me .talk .mic svg{width:34px;height:34px}
+#talkL{font-weight:600;font-size:14px;opacity:.85}
+body.ai #themMic,body.ai #liveB{display:none}
+.inclaude .them.ud{padding-bottom:84px}.inclaude .them:not(.ud){padding-top:84px}
+
+dialog{border:0;border-radius:20px;padding:20px;max-width:min(460px,92vw);width:100%;background:var(--bg);color:var(--ink)}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+dialog h3{margin:0 0 12px;font-size:22px}
+label{display:block;font-weight:600;font-size:14px;margin:14px 0 6px}
+select,dialog input{width:100%;height:46px;border-radius:12px;border:1px solid var(--line);background:var(--card);padding:0 12px;font-size:16px}
+.toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 20px);transform:translateX(-50%);background:#1a1412;color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;z-index:50;max-width:90vw}
+@media (prefers-reduced-motion:reduce){.mic.on,.spin{animation:none}}
+.lang{display:inline-flex;gap:4px;margin-top:12px;background:rgba(26,20,18,.1);padding:4px;border-radius:999px}
+.lang button{min-height:38px;padding:0 16px;border-radius:999px;font-weight:600;font-size:15px}
+.lang button[aria-pressed=true]{background:var(--sunInk);color:var(--sun)}
+.dial{margin-top:10px}
+.st{font-size:14px;color:var(--mute)}
+</style>
+
+<body>
+<header><div class="wrap">
+ <div class="top">
+  <h1 id="ttl">Viet ⇄ English</h1>
+  <button class="ib auto" id="autoB" aria-pressed="false" aria-label="Read translations aloud automatically"></button>
+  <button class="ib" id="setB" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+ </div>
+ <div class="lang" id="langSw" role="group" aria-label="Language">
+  <button data-l="vi">Tiếng Việt</button><button data-l="es">Español</button>
+ </div>
+ <div class="dial" id="dial" role="group" aria-label="Accent and style"></div>
+</div></header>
+
+<main class="wrap">
+ <div class="dir"><span id="fromL">English</span><button class="sw ib" id="swap" aria-label="Swap languages" style="margin:auto"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 7h13l-4-4M17 17H4l4 4"/></svg></button><span id="toL">Tiếng Việt</span></div>
+ <div class="box">
+  <textarea id="src" placeholder="Type or tap the mic…" aria-label="Text to translate" enterkeyhint="send"></textarea>
+  <div class="row">
+   <button class="mic" id="micB" aria-label="Speak"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg></button>
+   <span class="grow st" id="recSt"></span>
+   <button class="ghost" id="clr">Clear</button>
+   <button class="go" id="goB">Translate</button>
+  </div>
+ </div>
+ <p class="hint" id="micHint" hidden></p>
+
+ <section class="out" id="out" hidden aria-live="polite">
+  <div class="t" id="outT"></div>
+  <div class="n" id="outN"></div>
+  <div class="row">
+   <button class="ghost" id="spk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>Speak</button>
+   <button class="ghost" id="cpy">Copy</button>
+   <button class="ghost" id="altB">Alternatives</button>
+  </div>
+ </section>
+ <div class="alts" id="alts"></div>
+
+ <button class="cta" id="convB"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 21l1.9-5.4A8 8 0 1 1 21 12z"/></svg>Face to face</button>
+
+ <h2>Recent</h2>
+ <div class="hist" id="hist"></div>
+ <p class="hint" id="engineHint"></p>
+</main>
+
+<section id="conv" hidden>
+ <div class="half them ud" id="themH">
+  <div class="feed" id="themF"></div>
+  <div class="live" id="themLive"></div>
+  <div class="ctl" id="themCtl">
+   <button type="button" class="mic" id="themMic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg></button>
+   <span class="grow"></span>
+   <button type="button" class="ib" id="themSpk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7"/></svg></button>
+  </div>
+ </div>
+ <div class="bar">
+  <button id="exitB" aria-label="Exit face to face"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+  <button id="flipB" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v18M4 7l4-4 4 4M20 17l-4 4-4-4"/></svg>Flip</button>
+  <button class="live-b" id="liveB" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4" fill="currentColor"/><circle cx="12" cy="12" r="9"/></svg>Live</button>
+  <button class="auto" id="cAutoB" aria-pressed="false" aria-label="Read translations aloud automatically"></button>
+  <button id="cAltB">Alternatives</button>
+  <span class="tag" id="cDial"></span>
+ </div>
+ <div class="half me" id="meH">
+  <div class="feed" id="meF"></div>
+  <div class="live" id="meLive"></div>
+  <form class="type" id="meForm" hidden>
+   <input id="meIn" aria-label="Type in either language" enterkeyhint="send" autocomplete="off">
+   <button type="submit" class="ib" aria-label="Send"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+  </form>
+  <div class="ctl">
+   <button type="button" class="ib" id="kbB" aria-label="Type instead"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="13" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 15h10"/></svg></button>
+   <span class="grow"></span>
+   <div class="talk"><button type="button" class="mic" id="meMic" aria-label="Talk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg></button><span id="talkL">Talk</span></div>
+   <span class="grow"></span>
+   <button type="button" class="ib" id="meSpk" aria-label="Read the last English line aloud"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7"/></svg></button>
+  </div>
+ </div>
+ <div class="sheet" id="sheet" hidden></div>
+</section>
+
+<dialog id="setD">
+ <h3>Settings</h3>
+ <label for="sWho">Who you're talking to</label>
+ <select id="sWho">
+  <option value="auto">Let the app decide (polite default)</option>
+  <option value="olderM">An older man</option>
+  <option value="olderF">An older woman</option>
+  <option value="peer">Someone about my age</option>
+  <option value="younger">Someone younger than me</option>
+  <option value="child">A child</option>
+  <option value="staff">Shop, café or restaurant staff</option>
+  <option value="friend">A close friend (casual)</option>
+ </select>
+ <label for="sRate">Speaking speed</label>
+ <select id="sRate"><option value="0.8">Slow</option><option value="1">Normal</option><option value="1.15">Fast</option></select>
+ <div id="keyBox" hidden>
+  <label for="sStt">Voice transcription</label>
+  <select id="sStt">
+   <option value="auto">Automatic (AI if a key is set below)</option>
+   <option value="openai">AI: OpenAI gpt-transcribe</option>
+   <option value="eleven">AI: ElevenLabs Scribe</option>
+   <option value="builtin">Phone's built-in speech recognition</option>
+  </select>
+  <label for="sOa">OpenAI API key (voice transcription)</label>
+  <input id="sOa" type="password" autocomplete="off" placeholder="sk-…">
+  <label for="sEl">ElevenLabs API key (voice transcription)</label>
+  <input id="sEl" type="password" autocomplete="off" placeholder="Optional">
+  <label for="sKey">Anthropic API key (translation)</label>
+  <input id="sKey" type="password" autocomplete="off" placeholder="sk-ant-…">
+  <p class="hint">Keys are saved only in this browser on this phone and are sent only to their own company's API.</p>
+ </div>
+ <div class="row" style="margin-top:18px;justify-content:flex-end"><button class="go" id="setOk">Done</button></div>
+</dialog>
+<div class="toast" id="toast" hidden></div>
+
+<script>
+{
+const $=i=>document.getElementById(i);
+const LS={get(k,d){try{const v=localStorage.getItem('vt.'+k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem('vt.'+k,JSON.stringify(v))}catch{}}};
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let tt;const toast=m=>{const t=$('toast');t.textContent=m;t.hidden=false;clearTimeout(tt);tt=setTimeout(()=>t.hidden=true,3500)};
+
+/* ---------- languages ---------- */
+const LANGS={
+ vi:{name:'Vietnamese',nat:'Tiếng Việt',title:'Viet ⇄ English',sr:'vi-VN',def:'central',
+  welcome:'Xin chào! Tôi sẽ dịch cho chúng ta. Bạn nhấn nút mic để nói tiếng Việt nhé.',ph:'Nhấn mic để nói, hoặc gõ…',srcPh:'Gõ hoặc nhấn mic…',micL:'Nói tiếng Việt',spkL:'Đọc to',
+  dials:{
+   north:{n:'Hà Nội',s:'Northern',g:'Use natural Northern (Hà Nội) Vietnamese: e.g. "vâng/ạ", "bố/mẹ", "ô tô", "thìa", "bát", "không", "thế nào", "nhé".'},
+   central:{n:'Đà Nẵng',s:'Central',g:'Use natural Central Vietnamese as spoken in Đà Nẵng / Quảng Nam. Write in clear standard Vietnamese that a Đà Nẵng local finds friendly and natural ("dạ", "nhé"/"hỉ" where fitting). When READING Vietnamese input, understand Central words such as mô (đâu), răng (sao), rứa (vậy), tê (kia), ni (này), chừ (bây giờ), nớ (đó), hỉ, chi (gì), mi/tau, and remember speech-to-text often mishears the Quảng accent, so infer the intended words from context.'},
+   south:{n:'Sài Gòn',s:'Southern',g:'Use natural Southern (Sài Gòn) Vietnamese: e.g. "dạ", "ba/má", "xe hơi", "muỗng", "chén", "hông/không", "sao vậy", "nha/nhen".'}},
+  who:{auto:'Pick polite, natural pronouns for an adult stranger; if unsure use "anh/chị" for the listener and "tôi" or "em" appropriately, and "dạ" for politeness.',
+   olderM:'The listener is an older man: address him as "chú" (or "bác" if much older, "anh" if only a little older) and the speaker as "con"/"cháu"/"em" accordingly. Be respectful.',
+   olderF:'The listener is an older woman: address her as "cô" (or "bác"/"dì" if much older, "chị" if only a little older), the speaker as "con"/"cháu"/"em". Be respectful.',
+   peer:'The listener is about the same age: use "bạn" or "anh/chị" and "mình"/"tôi". Friendly, polite.',
+   younger:'The listener is younger: address them as "em"; the speaker (a woman) is "chị".',
+   child:'The listener is a child: address them as "con" or "cháu"; the speaker is "cô". Simple words.',
+   staff:'The listener is shop/café/restaurant staff: polite, short and practical; address as "em" (young staff) or "anh/chị"; the speaker is "chị"/"tôi".',
+   friend:'The listener is a close friend: casual and warm, "mình/bạn" or "tui/bà/ông" as natural.'}},
+ es:{name:'Spanish',nat:'Español',title:'Español ⇄ English',sr:'es-MX',def:'mx',
+  welcome:'¡Hola! Voy a traducir para nosotros. Toca el micrófono para hablar en español.',ph:'Toca el micro para hablar, o escribe…',srcPh:'Escribe o toca el micro…',micL:'Hablar en español',spkL:'Leer en voz alta',
+  dials:{
+   mx:{n:'México',s:'Mexican',sr:'es-MX',g:'Use natural Mexican Spanish: "ustedes" (never vosotros), "carro", "celular", "computadora", "ahorita", "¿mande?", "qué padre", "camión" for bus, "platicar". Understand Mexican slang in input (chido, güey, neta, qué onda, órale).'},
+   es:{n:'España',s:'Spain',sr:'es-ES',g:'Use natural Spanish from Spain (Castilian): "vosotros", "coche", "móvil", "ordenador", "vale", "conducir", "zumo", "guay". Understand Spain slang in input (tío, mola, curro).'},
+   latam:{n:'Latinoamérica',s:'Neutral',sr:'es-US',g:'Use neutral, widely understood Latin American Spanish: "ustedes", avoid country-specific slang, "auto/carro", "celular", "computadora".'}},
+  who:{auto:'Use "usted" with adult strangers unless the context is clearly casual.',
+   olderM:'The listener is an older man: use "usted", and "señor" where natural. Respectful.',
+   olderF:'The listener is an older woman: use "usted", and "señora" where natural. Respectful.',
+   peer:'The listener is about the same age: use "tú", friendly.',
+   younger:'The listener is younger: use "tú".',
+   child:'The listener is a child: use "tú" and simple words.',
+   staff:'The listener is shop/café/restaurant staff: short, polite, practical; "usted" is safest unless the place is casual.',
+   friend:'The listener is a close friend: casual "tú", warm and natural.'}}};
+const S={lang:LS.get('lang','vi'),dials:{vi:LS.get('dial','central'),es:LS.get('dial_es','mx')},who:LS.get('who','auto'),rate:LS.get('rate','1'),
+ key:LS.get('key',''),oa:LS.get('oa',''),el:LS.get('el',''),stt:LS.get('stt','auto'),dir:LS.get('dir','en2x'),hist:LS.get('hist',[]),cur:null,auto:LS.get('auto',false)};
+if(S.dir==='en2vi')S.dir='en2x';if(S.dir==='vi2en')S.dir='x2en';
+const X=()=>S.lang, Lg=()=>LANGS[S.lang], D=()=>Lg().dials[S.dials[S.lang]]||Lg().dials[Lg().def];
+const NAME=c=>c==='en'?'English':LANGS[c].name;
+const srCode=c=>c==='en'?'en-US':(D().sr||LANGS[c].sr);
+const SYS=()=>`You are an expert ${Lg().name}⇄English interpreter helping an English-speaking woman who lives abroad talk with local people face to face. Translate meaning, tone and intent naturally, the way a fluent bilingual local would say it, not word-for-word.${X()==='vi'?' Vietnamese output must have full, correct diacritics.':' Spanish output must have correct accents and ¿ ¡ punctuation.'}
+Regional style: ${D().g}
+Pronouns and politeness: ${Lg().who[S.who]||Lg().who.auto}
+English output: natural, everyday spoken English.
+Input often comes from speech recognition and may be missing punctuation or accents, or have misheard words: silently fix obvious errors from context.
+Never add commentary inside the translation itself.`;
+
+/* ---------- engine: Claude inside claude.ai, or the API with the user's key ---------- */
+const inClaude=!!window.claude?.use;
+let sample=null,dict=null,tts=null,sdk=null;
+async function boot(){
+ if(inClaude){
+  if(boot.done)return;boot.done=true;
+  const [s,d,t]=await Promise.all(['sample','dictation',window.speechSynthesis?'none':'tts'].map(n=>window.claude.use(n).catch(()=>null)));
+  sample=s;dict=d;tts=t;
+  if(dict){dict.onPartial(e=>micH?.partial?.(e.text));dict.onFinal(e=>micH?.final?.(e.text));dict.onState(e=>{micOn=e.state==='listening';micH?.state?.(micOn)})}
+  $('engineHint').textContent=sample?'Translations by Claude, running in your Claude account.':'Claude isn’t available in this view, so translation can’t run here.';
+ }else{
+  $('keyBox').hidden=false;
+  $('engineHint').textContent='Translations by Claude through your Anthropic API key. Voice: '+({openai:'OpenAI gpt-transcribe',eleven:'ElevenLabs Scribe',builtin:'your phone’s built-in recognition',none:'not available in this browser'}[eng()])+'. Change both in Settings.';
+ }
+ micHint();
+}
+async function client(){
+ if(!S.key)throw{code:'nokey'};
+ if(!sdk){const m=await import('https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.16.0/+esm');sdk={A:m.default||m.Anthropic}}
+ if(!sdk.c||sdk.k!==S.key){sdk.c=new sdk.A({apiKey:S.key,dangerouslyAllowBrowser:true});sdk.k=S.key}
+ return sdk.c;
+}
+async function ask(task,{quick=false,signal}={}){
+ if(inClaude){
+  if(!sample)throw{code:'unavailable',message:'Claude isn’t available here.'};
+  const r=await sample(SYS()+'\n\n'+task,{modelTier:quick?'quick':'default',signal,cache:false});
+  return r.text;
+ }
+ const c=await client();
+ const msg=await c.beta.messages.create({model:'claude-opus-5-5',max_tokens:quick?600:2000,
+  output_config:{effort:'low'},betas:['server-side-fallback-2026-07-01'],fallbacks:'default',
+  system:SYS(),messages:[{role:'user',content:task}]},{signal});
+ if(msg.stop_reason==='refusal')throw{message:'Claude declined to translate that.'};
+ return msg.content.filter(b=>b.type==='text').map(b=>b.text).join('');
+}
+const pj=t=>{const a=t.indexOf('{'),b=t.lastIndexOf('}');return JSON.parse(t.slice(a,b+1))};
+async function translate(text,from,o={}){
+ const x=X(),to=from==='en'?x:'en';
+ const t=await ask(`Translate this ${NAME(from)} into ${NAME(to)}. If it is actually ${NAME(to)}, translate it into ${NAME(from)} instead.
+Reply with ONLY JSON: {"from":"en" or "${x}" (the language of the input),"text":"the translation","note":"one short English note ONLY if something was ambiguous or a cultural tip really matters, else empty"}
+Input:
+"""${text}"""`,o);
+ const j=pj(t);return {from:j.from===x?x:'en',text:String(j.text||'').trim(),note:String(j.note||'').trim()};
+}
+async function alternatives(src,from,cur){
+ const to=from==='en'?X():'en';
+ const t=await ask(`Original (${NAME(from)}): """${src}"""
+Current ${NAME(to)} translation: """${cur}"""
+Give 4 different good ${NAME(to)} ways to say this, different from the current one where possible: e.g. more polite, more casual, simpler words, or closer to the literal meaning. Keep every option to everyday wording that any local would understand. Do NOT use idioms, sayings or slang unless the original itself uses one; if you do include one, label its style "Local saying".
+Reply with ONLY JSON: {"options":[{"text":"...","style":"2-4 word English label","meaning":"${to!=='en'?'what it literally says back in English':'short note on the nuance'}"}]}`);
+ return (pj(t).options||[]).filter(o=>o&&o.text).slice(0,5);
+}
+const errMsg=e=>e?.code==='nokey'?'Add your Anthropic API key in Settings first.':e?.code==='rate_limited'?'Too many requests. Wait a moment and try again.':e?.code==='not_granted'?'Claude access was turned off for this page.':e?.name==='AbortError'?'':(e?.message||'Something went wrong. Try again.');
+const fail=e=>{const m=errMsg(e);if(m)toast(m);if(e?.code==='nokey')openSet()};
+
+/* ---------- voice in ---------- */
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+const canRec=!!(navigator.mediaDevices?.getUserMedia&&window.MediaRecorder);
+/* which engine: claude (in claude.ai), openai / eleven (AI transcription), builtin, none */
+function eng(){
+ if(inClaude)return dict?'claude':'none';
+ const ai=s=>canRec&&(s==='openai'?S.oa:S.el);
+ if(S.stt==='openai'&&ai('openai'))return'openai';
+ if(S.stt==='eleven'&&ai('eleven'))return'eleven';
+ if(S.stt==='auto'){if(ai('openai'))return'openai';if(ai('eleven'))return'eleven'}
+ return SR?'builtin':'none';
+}
+let micH=null,micOn=false,rec=null;
+function micHint(){
+ const e=eng(),ok=e!=='none',ai=e==='openai'||e==='eleven';
+ document.body.classList.toggle('ai',ai);document.body.classList.toggle('inclaude',inClaude);
+ $('talkL').textContent=ai?(C.live?'Listening':'Talk'):'English';$('meIn').placeholder='Type in English or '+Lg().name+'…';
+ for(const id of['micB','meMic','themMic'])$(id).hidden=!ok;$('talkL').hidden=!ok;$('liveB').hidden=!ok;
+ const h=$('micHint');h.hidden=ok&&!(e==='builtin'&&!inClaude);
+ h.textContent=inClaude?'The mic isn’t offered inside the Claude app on phones. Open the app’s own web address for AI voice transcription.'
+  :e==='builtin'?'Voice uses your phone’s built-in recognition. For AI transcription, add an OpenAI or ElevenLabs key in Settings.'
+  :'Voice input isn’t available in this browser. Add an OpenAI key in Settings, or type.';
+}
+/* start must be called straight from a tap */
+function micStart(code,h,continuous=false){
+ const prev=micH;micStop(true);if(prev&&prev!==h)prev.state?.(false);micH=h;
+ const e=eng();
+ if(e==='claude'){dict.start().catch(er=>{micOn=false;h.state?.(false);if(er?.code==='not_granted'){dict=null;micHint();toast('Microphone permission was declined.')}});return}
+ if(e==='openai'||e==='eleven'){recStart(code,h,continuous);return}
+ rec=new SR();rec.lang=srCode(code);rec.interimResults=true;rec.continuous=continuous;rec.maxAlternatives=1;
+ const me=rec;
+ rec.onresult=ev=>{let p='';for(let i=ev.resultIndex;i<ev.results.length;i++){const r=ev.results[i];if(r.isFinal)h.final?.(r[0].transcript);else p+=r[0].transcript}h.partial?.(p)};
+ rec.onerror=ev=>{if(ev.error==='not-allowed'||ev.error==='service-not-allowed')toast('Allow microphone access for this site in your browser settings.');else if(ev.error!=='no-speech'&&ev.error!=='aborted')toast('Mic: '+ev.error)};
+ rec.onend=()=>{if(rec!==me)return;if(continuous&&h.keep?.()){try{me.start();return}catch{}}micOn=false;rec=null;h.state?.(false)};
+ try{rec.start();micOn=true;h.state(true)}catch{toast('Couldn’t start the mic.')}
+}
+function micStop(silent){
+ if(R.on){recStop(!silent);return}
+ if(inClaude){if(micOn&&dict)dict.stop().catch(()=>{})}
+ else if(rec){const r=rec;rec=null;try{r.stop()}catch{}if(!silent)micH?.state?.(false)}
+ micOn=false;
+}
+
+/* AI transcription: record, cut at pauses, send each piece to OpenAI or ElevenLabs */
+const R={on:false,stream:null,ctx:null,an:null,buf:null,mr:null,chunks:[],raf:0,voice:false,last:0,t0:0,floor:.01,cont:false,code:'en',h:null,q:Promise.resolve(),muted:false};
+const MIME=()=>['audio/webm;codecs=opus','audio/mp4','audio/webm','audio/ogg'].find(t=>MediaRecorder.isTypeSupported?.(t))||'';
+async function recStart(code,h,cont){
+ Object.assign(R,{on:true,cont,code,h,voice:false,muted:false});micOn=true;h.state?.(true);h.status?.('Listening…');
+ try{
+  R.ctx=R.ctx||new (window.AudioContext||window.webkitAudioContext)();R.ctx.resume?.();
+  if(!R.stream||!R.stream.active)R.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+  if(!R.on)return;
+  const src=R.ctx.createMediaStreamSource(R.stream);R.an=R.ctx.createAnalyser();R.an.fftSize=1024;src.connect(R.an);R.buf=new Float32Array(R.an.fftSize);
+  newPiece();tick();
+ }catch(er){R.on=false;micOn=false;h.state?.(false);h.status?.('');toast(er?.name==='NotAllowedError'?'Allow microphone access for this site in your browser settings.':'Couldn’t start the mic.')}
+}
+function newPiece(){
+ R.chunks=[];R.voice=false;R.t0=performance.now();R.last=R.t0;
+ const mt=MIME();R.mr=new MediaRecorder(R.stream,mt?{mimeType:mt}:undefined);
+ const mr=R.mr;mr.ondataavailable=e=>{if(e.data.size)R.chunks.push(e.data)};mr.start(250);
+}
+function cut(send){
+ const mr=R.mr,had=R.voice,chunks=R.chunks;R.mr=null;if(!mr)return;
+ const done=new Promise(res=>{mr.onstop=res});try{mr.stop()}catch{}
+ if(send&&had){const h=R.h,code=R.code;h.status?.('Transcribing…');
+  R.q=R.q.then(async()=>{await done;const blob=new Blob(chunks,{type:mr.mimeType||chunks[0]?.type||'audio/webm'});
+   try{const {text:t,lang}=await stt(blob,code);if(t)h.final?.(t,lang)}catch(er){toast(er.message||'Transcription failed.')}
+   if(R.on&&R.h===h)h.status?.('Listening…')});}
+}
+function tick(){
+ if(!R.on)return;
+ R.an.getFloatTimeDomainData(R.buf);let s=0;for(const v of R.buf)s+=v*v;const rms=Math.sqrt(s/R.buf.length);
+ const now=performance.now(),th=Math.max(.02,R.floor*3);
+ if(rms>th){R.voice=true;R.last=now}else R.floor=R.floor*.98+rms*.02;
+ const quiet=now-R.last,len=now-R.t0;
+ if(R.muted){if(R.mr)cut(false)}
+ else if(!R.mr)newPiece();
+ else if(R.voice&&(quiet>(R.cont?900:1300)||len>25000)){cut(true);if(R.cont)newPiece();else{recEnd();return}}
+ else if(!R.voice&&!R.cont&&len>9000){cut(false);recEnd();return}
+ R.raf=requestAnimationFrame(tick);
+}
+function recEnd(){
+ cancelAnimationFrame(R.raf);R.on=false;micOn=false;const h=R.h;
+ R.q.then(()=>{if(R.h===h&&!R.on){h.status?.('');h.state?.(false)}});
+}
+function recStop(send){if(!R.on)return;cut(send);recEnd();if(!send){R.h?.status?.('')}}
+async function stt(blob,code){
+ const ext=/mp4|aac|m4a/.test(blob.type)?'mp4':/ogg/.test(blob.type)?'ogg':'webm';
+ const f=new FormData();f.append('file',blob,'speech.'+ext);let r;
+ if(eng()==='openai'){
+  f.append('model','gpt-transcribe');f.append('response_format','json');for(const l of[code===X()?X():'en',code===X()?'en':X()])f.append('languages[]',l);
+  r=await fetch('https://api.openai.com/v1/audio/transcriptions',{method:'POST',headers:{Authorization:'Bearer '+S.oa},body:f});
+ }else{
+  f.append('model_id','scribe_v2');if(code!=='auto')f.append('language_code',code);
+  r=await fetch('https://api.elevenlabs.io/v1/speech-to-text',{method:'POST',headers:{'xi-api-key':S.el},body:f});
+ }
+ if(!r.ok){let m='';try{const j=await r.json();m=j.error?.message||j.detail?.message||j.detail||''}catch{}
+  throw{message:(r.status===401?'Voice key was rejected. Check it in Settings.':'Transcription error '+r.status)+(m&&r.status!==401?': '+String(m).slice(0,120):'')}}
+ const j=await r.json(),c=String(j.languages?.[0]?.code||j.language_code||'').toLowerCase();
+ const lang=c.startsWith('en')?'en':c.startsWith('vi')?'vi':(c.startsWith('es')||c==='spa')?'es':'';
+ return {text:String(j.text||'').replace(/\((?:[^)]{0,30})\)|\[(?:[^\]]{0,30})\]/g,'').trim(),lang};
+}
+
+/* ---------- speech out ---------- */
+function speak(text,lang,quiet){
+ if(!text)return Promise.resolve();
+ if(!window.speechSynthesis&&tts){
+  return tts.speak(text,{language:lang,rate:+S.rate}).catch(e=>{if(e?.code==='busy'){if(!quiet)toast('Stop the mic first.')}else if(e?.code==='not_granted')tts=null})}
+ if(!window.speechSynthesis){if(!quiet)toast('Speech isn’t available in this browser.');return Promise.resolve()}
+ speechSynthesis.cancel();const code=srCode(lang);const u=new SpeechSynthesisUtterance(text);u.lang=code;u.rate=+S.rate;
+ const vs=speechSynthesis.getVoices(),nm=v=>v.lang.replace('_','-').toLowerCase();
+ const v=vs.find(v=>nm(v)===code.toLowerCase())||vs.find(v=>nm(v).startsWith(lang));if(v)u.voice=v;
+ return new Promise(res=>{u.onend=u.onerror=res;speechSynthesis.speak(u)});
+}
+const ON='<path d="M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/>',OFF='<path d="M11 5 6 9H2v6h4l5 4zM22 9l-6 6M16 9l6 6"/>';
+function renderAuto(){for(const id of['autoB','cAutoB']){const b=$(id);b.setAttribute('aria-pressed',S.auto);b.innerHTML=`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">${S.auto?ON:OFF}</svg>`+(id==='cAutoB'?(S.auto?'On':'Muted'):'');b.title=S.auto?'Reading aloud: on':'Reading aloud: muted'}}
+function toggleAuto(){S.auto=!S.auto;LS.set('auto',S.auto);renderAuto();toast(S.auto?'Translations will be read aloud':'Muted: text only');if(!S.auto){try{tts?.stop?.()}catch{}try{window.speechSynthesis?.cancel()}catch{}}}
+let liveNote=false;
+/* speak a new translation if auto is on; keep the mic from hearing it */
+async function autoSay(text,lang){
+ if(!S.auto||!text)return;
+ if(R.on){R.muted=true;await speak(text,lang,true);R.muted=false;return}
+ if(micOn){
+  if(inClaude){if(!liveNote){liveNote=true;toast('Read-aloud waits while the mic is listening.')}return}
+  const h=micH,live=C.live;micStop(true);await speak(text,lang,true);
+  if(live&&C.live&&!micOn)micStart('en',h,true);
+  return}
+ speak(text,lang,true);
+}
+
+/* ---------- translate screen ---------- */
+function renderLang(){
+ const l=Lg();document.querySelectorAll('#langSw button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.l===S.lang));
+ $('ttl').textContent=l.title;document.title=l.title+' translator';
+ $('dial').innerHTML=Object.entries(l.dials).map(([k,d])=>`<button data-d="${k}" aria-pressed="${k===S.dials[S.lang]}">${esc(d.n)}<small>${esc(d.s)}</small></button>`).join('');
+ $('cDial').textContent=D().n;
+ $('themMic').setAttribute('aria-label',l.micL);$('themSpk').setAttribute('aria-label',l.spkL);
+ renderDir();renderHist();
+}
+function renderDir(){const x=S.dir==='x2en';$('fromL').textContent=x?Lg().nat:'English';$('toL').textContent=x?'English':Lg().nat;$('src').placeholder=x?Lg().srcPh:'Type or tap the mic…'}
+function renderOut(){
+ const c=S.cur;$('out').hidden=!c;if(!c)return;
+ $('outT').textContent=c.text;$('outT').lang=c.to;$('outN').textContent=c.note||'';$('outN').hidden=!c.note;
+}
+const myHist=()=>S.hist.filter(h=>(h.lang||'vi')===S.lang);
+function renderHist(){
+ const h=myHist().slice(0,12);
+ $('hist').innerHTML=h.length?h.map((h,i)=>`<button data-i="${i}"><b>${esc(h.text)}</b><span>${esc(h.src)}</span></button>`).join(''):'<p class="hint">Your translations will show up here.</p>';
+}
+const hideKb=()=>{const a=document.activeElement;if(a&&/INPUT|TEXTAREA/.test(a.tagName))a.blur()};
+async function doTranslate(){
+ hideKb();const src=$('src').value.trim();if(!src)return;
+ const b=$('goB');b.disabled=true;b.innerHTML='<span class="spin"></span>';$('alts').innerHTML='';
+ try{
+  const x=X(),from=S.dir==='x2en'?x:'en';const r=await translate(src,from);
+  S.cur={src,from:r.from,to:r.from==='en'?x:'en',text:r.text,note:r.note};
+  if(r.from!==from){S.dir=r.from==='en'?'en2x':'x2en';LS.set('dir',S.dir);renderDir()}
+  S.hist=[{src,text:r.text,from:r.from,lang:x},...S.hist.filter(h=>h.src!==src)].slice(0,40);LS.set('hist',S.hist);
+  renderOut();renderHist();autoSay(r.text,S.cur.to);$('out').scrollIntoView({behavior:'smooth',block:'nearest'});
+ }catch(e){fail(e)}
+ b.disabled=false;b.textContent='Translate';
+}
+async function showAlts(){
+ const c=S.cur;if(!c)return;const box=$('alts');box.innerHTML='<p class="hint"><span class="spin"></span> Finding other ways to say it…</p>';
+ try{const os=await alternatives(c.src,c.from,c.text);
+  box.innerHTML=os.map((o,i)=>`<button class="alt" data-i="${i}"><em>${esc(o.style)}</em><b lang="${c.to}">${esc(o.text)}</b><span>${esc(o.meaning)}</span></button>`).join('');
+  box.onclick=e=>{const b=e.target.closest('.alt');if(!b)return;const o=os[+b.dataset.i];c.text=o.text;c.note=o.style+(o.meaning?' · '+o.meaning:'');renderOut();autoSay(c.text,c.to);$('out').scrollIntoView({behavior:'smooth',block:'nearest'})};
+ }catch(e){box.innerHTML='';fail(e)}
+}
+let tabBase='';
+const tabMic={
+ partial:t=>{$('src').value=(tabBase?tabBase+' ':'')+t},
+ final:t=>{tabBase=((tabBase?tabBase+' ':'')+t).trim();$('src').value=tabBase},
+ status:t=>{$('recSt').textContent=t},
+ state:on=>{$('micB').classList.toggle('on',on);if(!on&&micH===tabMic&&$('src').value.trim())doTranslate()}
+};
+$('micB').onclick=()=>{hideKb();
+ if(micOn&&micH===tabMic){micStop();return}
+ tabBase=$('src').value.trim();micStart(S.dir==='x2en'?X():'en',tabMic);
+};
+$('goB').onclick=doTranslate;
+$('src').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();doTranslate()}};
+$('clr').onclick=()=>{$('src').value='';S.cur=null;renderOut();$('alts').innerHTML='';$('src').focus()};
+$('swap').onclick=()=>{S.dir=S.dir==='en2x'?'x2en':'en2x';LS.set('dir',S.dir);
+ if(S.cur){$('src').value=S.cur.text;S.cur=null;renderOut();$('alts').innerHTML=''}renderDir()};
+$('spk').onclick=()=>S.cur&&speak(S.cur.text,S.cur.to);
+$('cpy').onclick=()=>S.cur&&navigator.clipboard?.writeText(S.cur.text).then(()=>toast('Copied'),()=>toast('Couldn’t copy'));
+$('altB').onclick=showAlts;
+$('hist').onclick=e=>{const b=e.target.closest('button');if(!b)return;const h=myHist()[+b.dataset.i];
+ S.dir=h.from==='en'?'en2x':'x2en';renderDir();$('src').value=h.src;S.cur={src:h.src,from:h.from,to:h.from==='en'?X():'en',text:h.text,note:''};renderOut();$('alts').innerHTML='';scrollTo({top:0,behavior:'smooth'})};
+$('dial').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.dials[S.lang]=b.dataset.d;LS.set(S.lang==='vi'?'dial':'dial_es',b.dataset.d);renderLang();toast(D().n+' style')};
+$('langSw').onclick=e=>{const b=e.target.closest('button');if(!b||b.dataset.l===S.lang)return;micStop(true);S.lang=b.dataset.l;LS.set('lang',S.lang);
+ S.cur=null;renderOut();$('alts').innerHTML='';C.msgs=[];renderLang();toast(Lg().nat+' ⇄ English')};
+
+/* ---------- settings ---------- */
+const openSet=()=>{$('sWho').value=S.who;$('sRate').value=S.rate;$('sKey').value=S.key;$('sOa').value=S.oa;$('sEl').value=S.el;$('sStt').value=S.stt;$('setD').showModal()};
+$('setB').onclick=openSet;
+$('autoB').onclick=toggleAuto;$('cAutoB').onclick=toggleAuto;
+$('setOk').onclick=()=>{S.who=$('sWho').value;S.rate=$('sRate').value;S.key=$('sKey').value.trim();S.oa=$('sOa').value.trim();S.el=$('sEl').value.trim();S.stt=$('sStt').value;
+ for(const k of['who','rate','key','oa','el','stt'])LS.set(k,S[k]);$('setD').close();boot()};
+
+/* ---------- face to face ---------- */
+const C={msgs:[],live:false,ab:null,flip:false,wake:null};
+let nid=0;
+function renderConv(){
+ const last=C.msgs.slice(-14),x=X();
+ const top=last.map((m,i)=>{const t=m.who==='me'?(m.x??''):m.orig;const pend=m.who==='me'&&m.x==null;
+  return `<div class="msg${m.who==='them'?' mine':''}${i===last.length-1?' last':''}${pend?' pend':''}" lang="${x}">${esc(pend?'…':t)}</div>`}).join('');
+ const bot=last.map((m,i)=>{const isMe=m.who==='me';const main=isMe?m.orig:(m.en??'…');const sub=isMe?(m.x??''):m.orig;
+  return `<div class="msg${isMe?' mine':''}${i===last.length-1?' last':''}${!isMe&&m.en==null?' pend':''}" data-id="${m.id}">${esc(main)}${sub?`<small lang="${x}">${esc(sub)}</small>`:''}</div>`}).join('');
+ $('themF').innerHTML=top||`<div class="msg last">${esc(Lg().welcome)}</div>`;
+ $('meF').innerHTML=bot||`<div class="msg last">${isAI()?'Tap Talk once, then just talk. Either of you, in either language.':'Tap the mic to speak English. They tap theirs to speak '+esc(Lg().name)+'.'} Tap Alternatives for other ways to say your last line.</div>`;
+ for(const f of['themF','meF']){const el=$(f);el.scrollTop=el.scrollHeight}
+}
+async function addMsg(who,text){
+ text=text.trim();if(!text)return;const x=X();
+ const m={id:++nid,who,orig:text};C.msgs.push(m);renderConv();
+ try{const r=await translate(text,who==='me'?'en':x);
+  if(who==='me'){if(r.from===x){m.who='them';m.en=r.text}else m.x=r.text}
+  else{if(r.from==='en'){m.who='me';m.x=r.text}else m.en=r.text}
+  m.note=r.note;renderConv();
+  if(m.who==='me')autoSay(m.x,x);else autoSay(m.en,'en');return;
+ }catch(e){fail(e);if(m.who==='me')m.x='⚠︎';else m.en='⚠︎ couldn’t translate'}
+ renderConv();
+}
+/* live preview of my words while I'm still talking (built-in recognition only) */
+let pT=null;
+function previewPartial(t){
+ clearTimeout(pT);C.ab?.abort();if(!t||t.split(/\s+/).length<3){$('themLive').textContent='';return}
+ pT=setTimeout(async()=>{const ab=C.ab=new AbortController();
+  try{const r=await translate(t,'en',{quick:true,signal:ab.signal});if(C.ab===ab&&micOn)$('themLive').textContent=r.text+' …'}catch{}},650);
+}
+const meMicH={
+ partial:t=>{$('meLive').textContent=t;previewPartial(t)},
+ final:t=>{$('meLive').textContent='';clearTimeout(pT);C.ab?.abort();$('themLive').textContent='';addMsg('me',t)},
+ status:t=>{$('meLive').textContent=t},
+ state:on=>{$('meMic').classList.toggle('on',on&&!C.live);if(!on){$('meLive').textContent='';if(C.live&&micH===meMicH)setLive(false)}},
+ keep:()=>C.live
+};
+const themMicH={
+ partial:t=>{$('themLive').textContent=t},
+ final:t=>{$('themLive').textContent='';addMsg('them',t)},
+ status:t=>{$('themLive').textContent=t==='Listening…'?(X()==='vi'?'Đang nghe…':'Escuchando…'):t==='Transcribing…'?'…':t},
+ state:on=>{$('themMic').classList.toggle('on',on);if(!on)$('themLive').textContent=''}
+};
+function setLive(on){C.live=on;$('liveB').setAttribute('aria-pressed',on);$('meMic').classList.toggle('on',on);if(document.body.classList.contains('ai'))$('talkL').textContent=on?'Listening':'Talk'}
+const isAI=()=>['openai','eleven'].includes(eng());
+/* one button, both languages: the transcriber hears who is speaking */
+const autoH={
+ final:(t,lang)=>{addMsg(lang===X()?'them':'me',t)},
+ status:t=>{$('meLive').textContent=t==='Listening…'?'Listening… just talk, in either language':t;
+  $('themLive').textContent=t==='Listening…'?(X()==='vi'?'Đang nghe… cứ nói tiếng Việt':'Escuchando… habla en español'):t==='Transcribing…'?'…':''},
+ state:on=>{if(!on){$('meLive').textContent='';$('themLive').textContent='';if(micH===autoH)setLive(false)}},
+ keep:()=>C.live
+};
+$('liveB').onclick=()=>{hideKb();
+ if(C.live){setLive(false);micStop();return}
+ setLive(true);micStart('en',meMicH,true);
+};
+$('meMic').onclick=()=>{hideKb();$('meForm').hidden=true;
+ if(isAI()){if(C.live){setLive(false);micStop();return}setLive(true);micStart('auto',autoH,true);return}
+ if(micOn&&micH===meMicH){setLive(false);micStop();return}
+ setLive(false);micStart('en',meMicH,false);
+};
+$('themMic').onclick=()=>{hideKb();
+ if(micOn&&micH===themMicH){micStop();return}
+ setLive(false);micStart(X(),themMicH,false);
+};
+$('meForm').onsubmit=e=>{e.preventDefault();hideKb();const v=$('meIn').value;$('meIn').value='';$('meForm').hidden=true;addMsg('me',v)};
+$('kbB').onclick=()=>{const f=$('meForm');f.hidden=!f.hidden;if(!f.hidden)$('meIn').focus();else hideKb()};
+$('themSpk').onclick=()=>{const m=[...C.msgs].reverse().find(m=>m.who==='me'&&m.x);if(m)speak(m.x,X())};
+$('meSpk').onclick=()=>{const m=[...C.msgs].reverse().find(m=>m.who==='them'&&m.en);if(m)speak(m.en,'en')};
+$('flipB').onclick=()=>{C.flip=!C.flip;$('themH').classList.toggle('ud',!C.flip);$('flipB').setAttribute('aria-pressed',C.flip)};
+function closeSheet(){$('sheet').hidden=true;$('conv').classList.remove('sheet-open')}
+function sheetFor(m){
+ const sh=$('sheet'),x=X();sh.hidden=false;
+ sh.innerHTML=`<div class="sh-top"><h3>Other ways to say it</h3><button class="ghost" data-x>Close</button></div><p class="hint">“${esc(m.orig)}”</p><div class="alts"><p class="hint"><span class="spin"></span> Thinking…</p></div>`;
+ $('conv').classList.add('sheet-open');
+ sh.querySelector('[data-x]').onclick=closeSheet;
+ alternatives(m.orig,'en',m.x||'').then(os=>{
+  const box=sh.querySelector('.alts');
+  box.innerHTML=os.map((o,i)=>`<button class="alt" data-i="${i}"><em>${esc(o.style)}</em><b lang="${x}">${esc(o.text)}</b><span>${esc(o.meaning)}</span></button>`).join('');
+  box.onclick=e=>{const b=e.target.closest('.alt');if(!b)return;m.x=os[+b.dataset.i].text;renderConv();closeSheet();autoSay(m.x,x)};
+ }).catch(e=>{closeSheet();fail(e)});
+}
+$('cAltB').onclick=()=>{const m=[...C.msgs].reverse().find(m=>m.who==='me');if(m)sheetFor(m);else toast('Say something first.')};
+$('convB').onclick=async()=>{micStop(true);$('conv').hidden=false;document.body.style.overflow='hidden';renderConv();
+ try{C.wake=await navigator.wakeLock?.request('screen')}catch{}};
+$('exitB').onclick=()=>{setLive(false);micStop(true);$('conv').hidden=true;closeSheet();document.body.style.overflow='';C.wake?.release?.().catch(()=>{});C.wake=null};
+document.addEventListener('visibilitychange',async()=>{if(!document.hidden&&!$('conv').hidden){try{C.wake=await navigator.wakeLock?.request('screen')}catch{}}});
+
+/* phones only allow speech after a first tap: unlock it once */
+addEventListener('pointerdown',()=>{try{const u=new SpeechSynthesisUtterance(' ');u.volume=0;speechSynthesis.speak(u)}catch{}},{once:true,capture:true});
+/* ---------- start ---------- */
+renderLang();renderAuto();micHint();
+const hot=window.claude?.hot;
+const start=d=>{if(d?.src)$('src').value=d.src};
+hot?.snapshot?.(()=>({src:$('src').value}));
+if(hot?.ready)hot.ready(start);else start(hot?.data??{});
+boot();
+}
+</script>
+</body>
+</html>
