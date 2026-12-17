@@ -5,7 +5,15 @@ export type Code = LangCode | 'en';
 export type Who = 'auto' | 'olderM' | 'olderF' | 'peer' | 'younger' | 'child' | 'staff' | 'friend';
 
 type Dialect = { name: string; sub: string; speech: string; guide: string };
+/** Words on the talk screen, in the language of the person reading it. */
+export type Ui = { you: string; them: string; turn: string; hold: string; listen: string; let: string; cancel: string; working: string; missed: string };
+export const EN_UI: Ui = {
+  you: 'You', them: 'Them', turn: 'Your turn', hold: 'Hold to speak', listen: 'Listening…',
+  let: 'Let go when you’re done', cancel: 'Cancel', working: 'Translating…', missed: 'Didn’t catch that. Try again.',
+};
+
 type Lang = {
+  ui: Ui;
   name: string; native: string; title: string; defaultDialect: string;
   welcome: string; listening: string; hold: string; holding: string;
   dialects: Record<string, Dialect>;
@@ -17,7 +25,9 @@ export const LANGS: Record<LangCode, Lang> = {
     name: 'Vietnamese', native: 'Tiếng Việt', title: 'Viet ⇄ English', defaultDialect: 'central',
     welcome: 'Xin chào! Tôi sẽ dịch cho chúng ta. Bạn cứ nói tiếng Việt nhé.',
     listening: 'Đang nghe… cứ nói tiếng Việt',
-    hold: 'Giữ nút để nói', holding: 'Đang ghi… thả ra khi nói xong',
+    ui: { you: 'Bạn', them: 'Người kia', turn: 'Lượt của bạn', hold: 'Nhấn giữ để nói', listen: 'Đang nghe…',
+      let: 'Thả ra khi nói xong', cancel: 'Hủy', working: 'Đang dịch…', missed: 'Chưa nghe rõ, thử lại nhé.' },
+    hold: 'Nhấn giữ để nói', holding: 'Đang ghi… thả ra khi nói xong',
     dialects: {
       north: { name: 'Hà Nội', sub: 'Northern', speech: 'vi-VN',
         guide: 'Use natural Northern (Hà Nội) Vietnamese: e.g. "vâng/ạ", "bố/mẹ", "ô tô", "thìa", "bát", "không", "thế nào", "nhé".' },
@@ -41,6 +51,8 @@ export const LANGS: Record<LangCode, Lang> = {
     name: 'Spanish', native: 'Español', title: 'Español ⇄ English', defaultDialect: 'mx',
     welcome: '¡Hola! Voy a traducir para nosotros. Habla en español cuando quieras.',
     listening: 'Escuchando… habla en español',
+    ui: { you: 'Tú', them: 'La otra persona', turn: 'Tu turno', hold: 'Mantén presionado para hablar', listen: 'Escuchando…',
+      let: 'Suelta cuando termines', cancel: 'Cancelar', working: 'Traduciendo…', missed: 'No se escuchó bien. Intenta de nuevo.' },
     hold: 'Mantén presionado para hablar', holding: 'Grabando… suelta cuando termines',
     dialects: {
       mx: { name: 'México', sub: 'Mexican', speech: 'es-MX',

@@ -13,6 +13,8 @@ export type Settings = {
   who: Who;
   rate: number;
   autoSpeak: boolean;
+  /** Turn the talk screen upside down to face whoever's turn it is. */
+  rotate: boolean;
   dir: 'toX' | 'toEn';
   stt: SttKeys['prefer'];
   history: HistoryItem[];
@@ -24,7 +26,7 @@ export type Settings = {
 const DEFAULTS: Settings = {
   lang: 'vi',
   dialects: { vi: LANGS.vi.defaultDialect, es: LANGS.es.defaultDialect },
-  who: 'auto', rate: 1, autoSpeak: false, dir: 'toX', stt: 'auto', history: [],
+  who: 'auto', rate: 1, autoSpeak: true, rotate: true, dir: 'toX', stt: 'auto', history: [],
   anthropicKey: '', openaiKey: '', elevenKey: '',
 };
 const SECRET: (keyof Settings)[] = ['anthropicKey', 'openaiKey', 'elevenKey'];

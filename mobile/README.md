@@ -35,4 +35,5 @@ Vietnamese ⇄ English and Spanish ⇄ English interpreter built with Expo (Reac
 - `src/lib/claude.ts` – translation and alternatives (Claude API)
 - `src/lib/stt.ts` – AI transcription with language detection
 - `src/lib/useListener.ts` – microphone recording, cut at pauses
-- `src/screens/` – Translate, Face to face, Settings
+- `src/screens/` – ConversationScreen (the black talk screen the app opens to: hold the blue mic, let go, read the lyrics; the screen turns to face whoever answers), TranslateScreen (typing), SettingsSheet
+- `assets/sounds/` – the start and stop chimes

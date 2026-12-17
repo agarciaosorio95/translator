@@ -90,6 +90,9 @@ export default function TranslateScreen({ onConversation, onSettings }: Props) {
       <SafeAreaView edges={['top']} style={{ backgroundColor: SUN }}>
         <View style={st.header}>
           <View style={st.top}>
+            <Pressable onPress={() => { listener.stop(false); onConversation(); }} style={st.iconBtn} accessibilityLabel="Back to talking">
+              <Ionicons name="chevron-back" size={26} color={SUN_INK} />
+            </Pressable>
             <Text style={st.h1} numberOfLines={1} adjustsFontSizeToFit>{L.title}</Text>
             <Pressable onPress={() => { set({ autoSpeak: !s.autoSpeak }); if (s.autoSpeak) stopSpeaking(); }} style={[st.iconBtn, s.autoSpeak && st.iconOn]}
               accessibilityLabel={s.autoSpeak ? 'Read aloud is on' : 'Read aloud is muted'}>
@@ -168,8 +171,8 @@ export default function TranslateScreen({ onConversation, onSettings }: Props) {
         ))}
 
         <Pressable onPress={() => { listener.stop(false); onConversation(); }} style={[st.cta, { backgroundColor: p.red }]}>
-          <Ionicons name="chatbubbles-outline" size={24} color="#fff" />
-          <Text style={st.ctaT}>Face to face</Text>
+          <Ionicons name="mic" size={24} color="#fff" />
+          <Text style={st.ctaT}>Back to talking</Text>
         </Pressable>
 
         <Text style={[st.h2, { color: p.mute }]}>Recent</Text>

@@ -1,282 +1,352 @@
+// The talk screen: black, one blue mic. Hold to speak, let go, and the translation appears like song lyrics.
+// After each turn the whole screen turns to face the person who should answer (can be switched off).
+
 import { Ionicons } from '@expo/vector-icons';
-import { useKeepAwake } from 'expo-keep-awake';
+import { AudioPlayer, useAudioPlayer } from 'expo-audio';
 import * as Haptics from 'expo-haptics';
+import { useKeepAwake } from 'expo-keep-awake';
 import { useEffect, useRef, useState } from 'react';
-import type { ScrollViewInstance } from 'react-native';
-import { ActivityIndicator, Alert, Keyboard, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  ActivityIndicator, Alert, Animated, Easing, LayoutAnimation, Pressable, ScrollView, StyleSheet, Text, View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Alt, alternatives, translate } from '../lib/claude';
-import { Code, dialectOf, LANGS } from '../lib/langs';
+import { Code, EN_UI, LANGS, LangCode } from '../lib/langs';
 import { claudeCtx, sttKeys, useSettings } from '../lib/settings';
 import { say, stopSpeaking } from '../lib/speech';
-import { sttEngine } from '../lib/stt';
+import { Heard, sttEngine } from '../lib/stt';
 import { useListener } from '../lib/useListener';
-import { BAR, RIVER, RIVER_INK, SUN, SUN_INK, usePalette } from '../theme';
 
-/** who: 'me' speaks English, 'them' speaks the other language. x = their language, en = English. */
-type Msg = { id: number; who: 'me' | 'them'; orig: string; x?: string; en?: string; failed?: boolean };
-type Props = { onExit: () => void; onSettings: () => void };
+export const BLUE = '#3D8BFF';
+const BLUE_HI = '#6AA8FF';
+const DIM = 'rgba(255,255,255,0.5)';
 
+type Who = 'me' | 'them';
+/** orig: what was said; tr: its translation. 'me' speaks English. */
+type Line = { id: number; who: Who; orig: string; tr: string };
+type Props = { onType: () => void; onSettings: () => void };
+
+const TAP_MS = 350; // shorter than this is a tap, not a hold
 let nextId = 1;
 
-export default function ConversationScreen({ onExit, onSettings }: Props) {
+export default function ConversationScreen({ onType, onSettings }: Props) {
   useKeepAwake();
   const insets = useSafeAreaInsets();
   const { s, set } = useSettings();
-  const p = usePalette();
-  const L = LANGS[s.lang];
-  const [msgs, setMsgs] = useState<Msg[]>([]);
-  const [flip, setFlip] = useState(false);
-  const [typing, setTyping] = useState(false);
-  const [draft, setDraft] = useState('');
-  const [sheet, setSheet] = useState<{ msg: Msg; alts: Alt[] | null } | null>(null);
-  const listener = useListener();
-  const live = useRef(false);
-  const topRef = useRef<ScrollViewInstance>(null), botRef = useRef<ScrollViewInstance>(null);
-  const canVoice = !!sttEngine(sttKeys(s));
   const sRef = useRef(s); sRef.current = s;
+  const listener = useListener();
+  const startSound = useAudioPlayer(require('../../assets/sounds/start.wav'));
+  const stopSound = useAudioPlayer(require('../../assets/sounds/stop.wav'));
 
-  useEffect(() => () => { listener.stop(false); stopSpeaking(); }, []);
+  const [lines, setLines] = useState<Line[]>([]);
+  const [phase, setPhase] = useState<'mid' | 'turn'>('mid'); // mic in the middle, or at the reader's bottom
+  const [viewer, setViewer] = useState<Who>('me');           // who the screen faces
+  const [mode, setMode] = useState<'idle' | 'hold' | 'busy'>('idle');
+  const [heard, setHeard] = useState('');                    // transcript shown while translating
+  const [toast, setToast] = useState('');
+  const [sheet, setSheet] = useState<{ line: Line; alts: Alt[] | null } | null>(null);
 
-  const fail = (e: any) => {
+  const attempt = useRef(0);            // bumped by Cancel so late results are ignored
+  const translating = useRef(false);
+  const abort = useRef<AbortController | null>(null);
+  const downAt = useRef(0);
+
+  const ui = (w: Who) => (w === 'me' ? EN_UI : LANGS[s.lang].ui);
+  const canVoice = !!sttEngine(sttKeys(s));
+
+  // ---------- animation ----------
+  const flipped = s.rotate && viewer === 'them';
+  const rot = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.timing(rot, { toValue: flipped ? 1 : 0, duration: 750, easing: Easing.inOut(Easing.cubic), useNativeDriver: true }).start();
+  }, [flipped, rot]);
+  const spin = useRef(new Animated.Value(0)).current;
+  const pulse = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const a = mode === 'busy'
+      ? Animated.loop(Animated.timing(spin, { toValue: 1, duration: 900, easing: Easing.linear, useNativeDriver: true }))
+      : mode === 'hold'
+        ? Animated.loop(Animated.timing(pulse, { toValue: 1, duration: 1200, easing: Easing.out(Easing.quad), useNativeDriver: true }))
+        : null;
+    spin.setValue(0); pulse.setValue(0);
+    a?.start();
+    return () => a?.stop();
+  }, [mode, spin, pulse]);
+  const fadeIn = useRef(new Animated.Value(1)).current;
+  // Fade the newest line in once it is on screen (starting earlier gets stopped when the old line's wrapper unmounts).
+  const lastId = lines[lines.length - 1]?.id;
+  useEffect(() => {
+    if (lastId === undefined) return;
+    fadeIn.setValue(0);
+    Animated.timing(fadeIn, { toValue: 1, duration: 500, delay: 250, useNativeDriver: true }).start();
+  }, [lastId, fadeIn]);
+
+  useEffect(() => () => { listener.stop(false); stopSpeaking(); abort.current?.abort(); }, []);
+
+  // A transcription that came back empty (or too short) never calls onHeard: go back to waiting.
+  useEffect(() => {
+    if (mode === 'busy' && listener.state === 'idle' && !translating.current) {
+      setMode('idle'); setHeard(''); flash(ui(viewer).missed);
+    }
+  }, [listener.state, mode]);
+
+  function flash(m: string) { setToast(m); setTimeout(() => setToast(t => (t === m ? '' : t)), 2400); }
+  function chime(p: AudioPlayer) { try { p.seekTo(0).catch(() => {}); p.play(); } catch {} }
+  function fail(e: any) {
     if (e?.name === 'AbortError') return;
     Alert.alert('Something went wrong', e?.message ?? 'Try again.', e?.code === 'nokey'
       ? [{ text: 'Later' }, { text: 'Open Settings', onPress: onSettings }] : undefined);
-  };
-  const update = (id: number, p: Partial<Msg>) => setMsgs(ms => ms.map(m => (m.id === id ? { ...m, ...p } : m)));
-
-  /** Read a translation aloud without the microphone hearing it. */
-  async function speakNew(text: string, code: Code) {
-    const cur = sRef.current;
-    if (!cur.autoSpeak || !text) return;
-    const wasOn = listener.isActive();
-    if (wasOn) await listener.setMuted(true);
-    await say(text, code, cur.lang, cur.dialects[cur.lang], cur.rate);
-    if (wasOn && listener.isActive()) await listener.setMuted(false);
   }
+  const move = () => LayoutAnimation.configureNext(LayoutAnimation.create(450, 'easeInEaseOut', 'opacity'));
 
-  async function add(text: string, guess: 'me' | 'them') {
-    text = text.trim();
-    if (!text) return;
-    const cur = sRef.current, x = cur.lang;
-    const id = nextId++;
-    setMsgs(ms => [...ms, { id, who: guess, orig: text }]);
-    try {
-      const r = await translate(claudeCtx(cur), text, guess === 'me' ? 'en' : x);
-      if (r.from === 'en') { update(id, { who: 'me', x: r.text }); speakNew(r.text, x); }
-      else { update(id, { who: 'them', en: r.text }); speakNew(r.text, 'en'); }
-    } catch (e) { update(id, { failed: true }); fail(e); }
-  }
-
-  const noVoice = () => fail({ message: 'Add an OpenAI key in Settings to talk. You can still type with the keyboard button.', code: 'nokey' });
-  const press = useRef({ t: 0, armed: false });
-  const [holding, setHolding] = useState<'me' | 'them' | null>(null);
-  const [themHint, setThemHint] = useState(false);
-
-  /** Press and hold to talk: records only while the button is held, sends on release. */
-  function pressIn(who: 'me' | 'them') {
-    Keyboard.dismiss(); setTyping(false);
-    press.current = { t: Date.now(), armed: false };
-    if (!canVoice || live.current) return; // a tap while hands-free is on stops it (see pressOut)
-    stopSpeaking();
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-    press.current.armed = true;
-    setHolding(who);
-    listener.start({
-      continuous: false, manual: true, expect: who === 'them' ? s.lang : 'auto', lang: s.lang, keys: sttKeys(s),
-      onHeard: h => add(h.text, who === 'them' || h.lang === sRef.current.lang ? 'them' : 'me'),
-      onError: fail,
-    });
-  }
-  function pressOut(who: 'me' | 'them') {
-    const held = Date.now() - press.current.t;
-    setHolding(null);
-    if (!canVoice) { noVoice(); return; }
-    if (live.current) { live.current = false; listener.stop(true); return; }
-    if (!press.current.armed) return;
-    if (held < 450) { // a quick tap, not a hold
-      listener.stop(false);
-      if (who === 'me') handsFree();
-      else { setThemHint(true); setTimeout(() => setThemHint(false), 2500); }
+  // ---------- press and hold ----------
+  function pressIn() {
+    if (mode !== 'idle') return;
+    if (!canVoice) {
+      fail({ message: 'Add an OpenAI or ElevenLabs key in Settings to talk. You can still type with the keyboard button.', code: 'nokey' });
       return;
     }
+    stopSpeaking();
+    downAt.current = Date.now();
+    const my = ++attempt.current;
+    chime(startSound);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    setMode('hold');
+    // On a turn, the person the screen faces is expected to answer, which helps the transcriber.
+    const expect: Code | 'auto' = phase === 'turn' ? (viewer === 'me' ? 'en' : s.lang) : 'auto';
+    listener.start({
+      continuous: false, manual: true, expect, lang: s.lang, keys: sttKeys(s),
+      onHeard: h => { if (my === attempt.current) handle(h, my); },
+      onError: e => { if (my !== attempt.current) return; setMode('idle'); fail(e); },
+    });
+  }
+
+  function pressOut() {
+    if (mode !== 'hold') return;
+    if (Date.now() - downAt.current < TAP_MS) {
+      attempt.current++;
+      listener.stop(false);
+      setMode('idle');
+      flash(phase === 'mid' ? `${EN_UI.hold} · ${LANGS[s.lang].ui.hold}` : ui(viewer).hold);
+      return;
+    }
+    chime(stopSound);
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+    translating.current = false;
+    setHeard('');
+    setMode('busy');
     listener.stop(true);
   }
 
-  /** Tap: hands-free mode, keeps listening and cuts at pauses (best in quiet places). */
-  function handsFree() {
-    if (!canVoice) { noVoice(); return; }
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-    live.current = true;
-    listener.start({
-      continuous: true, expect: 'auto', lang: s.lang, keys: sttKeys(s),
-      onHeard: h => add(h.text, h.lang === sRef.current.lang ? 'them' : 'me'),
-      onError: e => { fail(e); if ((e as any)?.code === 'nokey') { live.current = false; listener.stop(false); } },
-    });
+  async function handle(h: Heard, my: number) {
+    translating.current = true;
+    setHeard(h.text);
+    const cur = sRef.current, x = cur.lang;
+    const guess: Who = h.lang === x ? 'them' : h.lang === 'en' ? 'me' : phase === 'turn' ? viewer : 'me';
+    abort.current = new AbortController();
+    try {
+      const r = await translate(claudeCtx(cur), h.text, guess === 'me' ? 'en' : x, abort.current.signal);
+      if (my !== attempt.current) return;
+      const who: Who = r.from === 'en' ? 'me' : 'them';
+      move();
+      setLines(ls => [...ls, { id: nextId++, who, orig: h.text, tr: r.text }].slice(-30));
+      setViewer(who === 'me' ? 'them' : 'me'); // face the listener
+      setPhase('turn');
+      setMode('idle');
+      setHeard('');
+      if (cur.autoSpeak) say(r.text, who === 'me' ? x : 'en', x, cur.dialects[x], cur.rate);
+    } catch (e) {
+      if (my !== attempt.current) return;
+      setMode('idle'); setHeard('');
+      fail(e);
+    } finally { translating.current = false; }
   }
 
-  function send() {
-    const t = draft; setDraft(''); setTyping(false); Keyboard.dismiss();
-    add(t, 'me'); // Claude detects the language and moves it to the right side
+  /** Throw away this attempt and put the mic back in the middle for either person. */
+  function cancel() {
+    attempt.current++;
+    abort.current?.abort();
+    listener.stop(false);
+    translating.current = false;
+    move();
+    setMode('idle'); setHeard(''); setPhase('mid');
   }
 
-  async function openAlts() {
-    const m = [...msgs].reverse().find(m => m.who === 'me' && m.x);
-    if (!m) { Alert.alert('Say something first', 'Alternatives are for your most recent line.'); return; }
-    setSheet({ msg: m, alts: null });
-    try { setSheet({ msg: m, alts: await alternatives(claudeCtx(s), m.orig, 'en', m.x ?? '') }); }
+  function startOver() {
+    cancel(); stopSpeaking();
+    setLines([]); setViewer('me');
+  }
+
+  function switchLang() {
+    const lang: LangCode = s.lang === 'vi' ? 'es' : 'vi';
+    startOver(); set({ lang });
+    flash(`English ⇄ ${LANGS[lang].native}`);
+  }
+
+  async function openAlts(line: Line) {
+    setSheet({ line, alts: null });
+    try { setSheet({ line, alts: await alternatives(claudeCtx(s), line.orig, 'en', line.tr) }); }
     catch (e) { setSheet(null); fail(e); }
   }
 
-  const last = msgs.slice(-14);
-  const listening = listener.state !== 'idle';
-  const status = holding === 'me' ? 'Recording… let go when you’re done'
-    : holding === 'them' ? 'They’re talking…'
-    : listener.state === 'listening' ? 'Hands-free: listening to both of you. Tap Talk to stop.'
-    : listener.state === 'transcribing' ? 'Transcribing…' : '';
-  const statusThem = holding === 'them' ? L.holding : themHint ? L.hold
-    : listener.state === 'listening' && !holding ? L.listening : listener.state === 'transcribing' ? '…' : '';
+  // ---------- render ----------
+  const t = ui(viewer);
+  const mid = phase === 'mid';
+  const label = mode === 'hold'
+    ? (mid ? [`${EN_UI.listen} · ${LANGS[s.lang].ui.listen}`, EN_UI.let] : [t.listen, t.let])
+    : mode === 'busy' ? [mid ? EN_UI.working : t.working, '']
+    : mid ? [EN_UI.hold, LANGS[s.lang].ui.hold] : [t.turn, t.hold];
+  const shown = lines.slice(-6);
+  // the rotated stage's top edge is the phone's bottom edge, so swap the safe-area padding
+  const padTop = flipped ? insets.bottom : insets.top, padBottom = flipped ? insets.top : insets.bottom;
 
   return (
-    <View style={{ flex: 1, backgroundColor: BAR }}>
-      {/* Their half: upside down so the person across can read it */}
-      {/* rotated 180°, the status-bar gap sits at this view's bottom edge */}
-      <View style={[st.half, { backgroundColor: SUN }, flip ? { paddingTop: insets.top } : [st.ud, { paddingBottom: insets.top }]]}>
-        <View style={{ flex: 1 }}>
-          <ScrollView ref={topRef} style={{ flex: 1 }} contentContainerStyle={st.feed} onContentSizeChange={() => topRef.current?.scrollToEnd({ animated: true })}>
-            {last.length === 0 && <Text style={[st.msg, st.lastMsg, { color: SUN_INK }]}>{L.welcome}</Text>}
-            {last.map((m, i) => {
-              const text = m.who === 'me' ? (m.x ?? (m.failed ? '⚠︎' : '…')) : m.orig;
-              return <Text key={m.id} style={[st.msg, { color: SUN_INK }, m.who === 'them' && st.mine, i === last.length - 1 && st.lastMsg, m.who === 'me' && !m.x && st.pend]}>{text}</Text>;
-            })}
-          </ScrollView>
-          <View style={st.themCtl}>
-            {canVoice && (
-              <Pressable onPressIn={() => pressIn('them')} onPressOut={() => pressOut('them')} accessibilityLabel={L.hold}
-                style={[st.themMic, holding === 'them' && st.talkOn]}>
-                <Ionicons name="mic" size={30} color={SUN} />
-              </Pressable>
-            )}
-            <Text style={[st.status, { color: SUN_INK, flex: 1 }]} numberOfLines={2}>{statusThem || (canVoice ? L.hold : '')}</Text>
-            <Pressable onPress={() => { const m = [...msgs].reverse().find(m => m.who === 'me' && m.x); if (m) say(m.x!, s.lang, s.lang, s.dialects[s.lang], s.rate); }}
-              style={st.iconBtn} accessibilityLabel="Read aloud"><Ionicons name="volume-high" size={26} color={SUN_INK} /></Pressable>
-          </View>
+    <View style={st.root}>
+      <Animated.View style={[st.stage, { paddingTop: padTop, paddingBottom: padBottom },
+        { transform: [{ rotate: rot.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '180deg'] }) }] }]}>
+        <View style={st.top}>
+          {lines.length > 0 && <Icon name="refresh" label="Start over" onPress={startOver} />}
+          <Icon name="keypad-outline" label="Type instead" onPress={() => { cancel(); onType(); }} />
+          <View style={{ flex: 1 }} />
+          <Pressable onPress={switchLang} style={st.langB} accessibilityLabel="Change language">
+            <Text style={st.langT}>EN ⇄ {s.lang.toUpperCase()}</Text>
+          </Pressable>
+          <Icon name="sync" label={s.rotate ? 'Screen turns to face each speaker' : 'Screen rotation off'} on={s.rotate}
+            onPress={() => { set({ rotate: !s.rotate }); flash(s.rotate ? 'Rotation off' : 'Screen turns to face each speaker'); }} />
+          <Icon name={s.autoSpeak ? 'volume-high' : 'volume-mute'} label={s.autoSpeak ? 'Read aloud on' : 'Read aloud muted'} on={s.autoSpeak}
+            onPress={() => { set({ autoSpeak: !s.autoSpeak }); if (s.autoSpeak) stopSpeaking(); flash(s.autoSpeak ? 'Muted: text only' : 'Translations read aloud'); }} />
+          <Icon name="settings-outline" label="Settings" onPress={onSettings} />
         </View>
-      </View>
 
-      {/* Middle bar */}
-      <View style={st.bar}>
-        <Pressable onPress={() => { live.current = false; listener.stop(false); stopSpeaking(); onExit(); }} style={st.barB} accessibilityLabel="Exit face to face">
-          <Ionicons name="close" size={24} color="#F1ECE4" />
-        </Pressable>
-        <Pressable onPress={() => setFlip(f => !f)} style={[st.barB, flip && st.barOn]}>
-          <Ionicons name="swap-vertical" size={20} color="#F1ECE4" /><Text style={st.barT}>Flip</Text>
-        </Pressable>
-        <Pressable onPress={() => { set({ autoSpeak: !s.autoSpeak }); if (s.autoSpeak) stopSpeaking(); }} style={[st.barB, s.autoSpeak && st.barOn]}>
-          <Ionicons name={s.autoSpeak ? 'volume-high' : 'volume-mute'} size={20} color="#F1ECE4" /><Text style={st.barT}>{s.autoSpeak ? 'On' : 'Muted'}</Text>
-        </Pressable>
-        <Pressable onPress={openAlts} style={st.barB}><Text style={st.barT}>Alternatives</Text></Pressable>
-      </View>
+        {/* lyrics */}
+        <View style={[st.lyrics, mid && { paddingBottom: 80 }]} accessibilityLiveRegion="polite">
+          {shown.map((l, i) => {
+            const last = i === shown.length - 1;
+            const mine = l.who === viewer;
+            const big = mine ? l.orig : l.tr, small = mine ? l.tr : l.orig;
+            const body = (
+              <View key={l.id} style={[st.line, !last && { opacity: mode === 'idle' ? 0.35 : 0.2 }]}>
+                <Text style={st.who}>{mine ? t.you : t.them}</Text>
+                <Text style={[st.big, !last && st.bigOld]}>{big}</Text>
+                <Text style={st.small}>{small}</Text>
+                {last && l.who === 'me' && mode === 'idle' && (
+                  <Pressable onPress={() => openAlts(l)} style={st.altB} accessibilityLabel="Other ways to say it">
+                    <Text style={st.altT}>Other ways to say it</Text>
+                  </Pressable>
+                )}
+              </View>
+            );
+            return last
+              ? <Animated.View key={l.id} style={{ opacity: fadeIn, transform: [{ translateY: fadeIn.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) }] }}>{body}</Animated.View>
+              : body;
+          })}
+          {mode !== 'idle' && (
+            <View style={st.line}><Text style={st.heard}>{heard || (mode === 'hold' ? '' : '…')}</Text></View>
+          )}
+        </View>
 
-      {/* My half */}
-      <KeyboardAvoidingView behavior="padding" style={[st.half, { backgroundColor: RIVER }]}>
-        <SafeAreaView edges={['bottom']} style={{ flex: 1 }}>
-          <ScrollView ref={botRef} style={{ flex: 1 }} contentContainerStyle={st.feed} onContentSizeChange={() => botRef.current?.scrollToEnd({ animated: true })}>
-            {last.length === 0 && (
-              <Text style={[st.msg, st.lastMsg, { color: RIVER_INK }]}>
-                {canVoice ? 'Hold Talk while you speak and let go when you’re done. They hold the button on their side.' : 'Add an OpenAI key in Settings to talk, or tap the keyboard to type.'}
-              </Text>
+        {/* mic dock: centered at the start or after Cancel, at the reader's bottom during turns */}
+        <View style={[st.dock, mid && st.dockMid]}>
+          <View style={st.micWrap}>
+            {mode === 'hold' && (
+              <Animated.View pointerEvents="none" style={[st.ring, {
+                opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.9, 0] }),
+                transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1.3] }) }],
+              }]} />
             )}
-            {last.map((m, i) => {
-              const isMe = m.who === 'me';
-              const main = isMe ? m.orig : (m.en ?? (m.failed ? '⚠︎ couldn’t translate' : '…'));
-              const sub = isMe ? m.x : m.orig;
-              return (
-                <View key={m.id} style={[isMe && st.mineV, { maxWidth: '92%' }]}>
-                  <Text style={[st.msg, { color: RIVER_INK }, isMe && st.mine, i === last.length - 1 && st.lastMsg, !isMe && !m.en && st.pend]}>{main}</Text>
-                  {!!sub && <Text style={[st.sub, isMe && st.mine]}>{sub}</Text>}
-                </View>
-              );
-            })}
-          </ScrollView>
-          <Text style={[st.status, { color: RIVER_INK, paddingHorizontal: 16 }]} numberOfLines={1}>{status}</Text>
-          {typing && (
-            <View style={st.typeRow}>
-              <TextInput value={draft} onChangeText={setDraft} autoFocus placeholder={`Type in English or ${L.name}…`} placeholderTextColor="rgba(244,241,234,0.6)"
-                style={st.typeIn} returnKeyType="send" submitBehavior="blurAndSubmit" onSubmitEditing={send} />
-              <Pressable onPress={send} style={st.iconBtn} accessibilityLabel="Send"><Ionicons name="send" size={22} color={RIVER_INK} /></Pressable>
+            {mode === 'busy' && (
+              <Animated.View pointerEvents="none" style={[st.spinner, { transform: [{ rotate: spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] }) }] }]} />
+            )}
+            <Pressable onPressIn={pressIn} onPressOut={pressOut} disabled={mode === 'busy'}
+              accessibilityLabel={label[0]} accessibilityHint="Hold while you speak and let go when you are done"
+              style={[st.mic, mid && mode === 'idle' && st.micGlow, mode === 'hold' && st.micHold, mode === 'busy' && st.micBusy]}>
+              <Ionicons name="mic" size={42} color={mode === 'busy' ? BLUE : '#000'} />
+            </Pressable>
+          </View>
+          {mode === 'busy' ? (
+            <Pressable onPress={cancel} style={st.cancel} accessibilityLabel="Cancel">
+              <Ionicons name="close" size={20} color="#fff" />
+              <Text style={st.cancelT}>{mid ? `${EN_UI.cancel} · ${LANGS[s.lang].ui.cancel}` : t.cancel}</Text>
+            </Pressable>
+          ) : (
+            <View style={{ alignItems: 'center', minHeight: 44 }}>
+              <Text style={st.labelB}>{label[0]}</Text>
+              {!!label[1] && <Text style={st.labelS}>{label[1]}</Text>}
             </View>
           )}
-          <View style={st.meCtl}>
-            <Pressable onPress={() => { setTyping(t => !t); if (typing) Keyboard.dismiss(); }} style={st.iconBtn} accessibilityLabel="Type instead">
-              <Ionicons name="keypad-outline" size={26} color={RIVER_INK} />
-            </Pressable>
-            <View style={{ alignItems: 'center' }}>
-              <Pressable onPressIn={() => pressIn('me')} onPressOut={() => pressOut('me')}
-                style={[st.talk, { backgroundColor: p.red }, (holding === 'me' || live.current) && st.talkOn, holding === 'me' && { transform: [{ scale: 1.1 }] }]}
-                accessibilityLabel="Hold to talk, or tap for hands-free" accessibilityHint="Hold while you speak and let go when you are done">
-                <Ionicons name={live.current && listening ? 'stop' : 'mic'} size={36} color="#fff" />
-              </Pressable>
-              <Text style={st.talkL}>{holding === 'me' ? 'Let go to send' : live.current && listening ? 'Hands-free on' : 'Hold to talk'}</Text>
-              {!holding && !live.current && <Text style={st.talkS}>tap for hands-free</Text>}
-            </View>
-            <Pressable onPress={() => { const m = [...msgs].reverse().find(m => m.who === 'them' && m.en); if (m) say(m.en!, 'en', s.lang, s.dialects[s.lang], s.rate); }}
-              style={st.iconBtn} accessibilityLabel="Read the last English line aloud"><Ionicons name="volume-high" size={26} color={RIVER_INK} /></Pressable>
-          </View>
-        </SafeAreaView>
-      </KeyboardAvoidingView>
+        </View>
+
+        {!!toast && <View style={[st.toast, { top: padTop + 60 }]} pointerEvents="none"><Text style={st.toastT}>{toast}</Text></View>}
+      </Animated.View>
 
       {sheet && (
-        <View style={[st.sheet, { backgroundColor: p.bg }]}>
+        <View style={[st.sheet, { paddingBottom: insets.bottom + 16 }]}>
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            <Text style={{ flex: 1, fontSize: 18, fontWeight: '800', color: p.ink }}>Other ways to say it</Text>
-            <Pressable onPress={() => setSheet(null)} style={[st.closeB, { borderColor: p.line }]}><Text style={{ color: p.ink, fontWeight: '600' }}>Close</Text></Pressable>
+            <Text style={{ flex: 1, fontSize: 18, fontWeight: '800', color: '#fff' }}>Other ways to say it</Text>
+            <Pressable onPress={() => setSheet(null)} style={st.closeB}><Text style={{ color: '#fff', fontWeight: '600' }}>Close</Text></Pressable>
           </View>
-          <Text style={{ color: p.mute, marginVertical: 6 }}>“{sheet.msg.orig}”</Text>
-          <ScrollView style={{ maxHeight: 360 }}>
-            {!sheet.alts && <ActivityIndicator style={{ padding: 20 }} color={p.mute} />}
+          <Text style={{ color: DIM, marginVertical: 6 }}>“{sheet.line.orig}”</Text>
+          <ScrollView style={{ maxHeight: 380 }}>
+            {!sheet.alts && <ActivityIndicator style={{ padding: 20 }} color={BLUE} />}
             {sheet.alts?.map((a, i) => (
-              <Pressable key={i} onPress={() => { update(sheet.msg.id, { x: a.text }); setSheet(null); speakNew(a.text, s.lang); }}
-                style={{ borderWidth: 1, borderColor: p.line, backgroundColor: p.card, borderRadius: 14, padding: 12, marginBottom: 8 }}>
-                <Text style={{ color: p.red, fontWeight: '700', fontSize: 13 }}>{a.style}</Text>
-                <Text style={{ color: p.ink, fontWeight: '600', fontSize: 18 }}>{a.text}</Text>
-                {!!a.meaning && <Text style={{ color: p.mute, fontSize: 13 }}>{a.meaning}</Text>}
+              <Pressable key={i} style={st.alt} onPress={() => {
+                const id = sheet.line.id;
+                setLines(ls => ls.map(l => (l.id === id ? { ...l, tr: a.text } : l)));
+                setSheet(null);
+                if (s.autoSpeak) say(a.text, s.lang, s.lang, s.dialects[s.lang], s.rate);
+              }}>
+                <Text style={{ color: BLUE, fontWeight: '700', fontSize: 13 }}>{a.style}</Text>
+                <Text style={{ color: '#fff', fontWeight: '600', fontSize: 19 }}>{a.text}</Text>
+                {!!a.meaning && <Text style={{ color: DIM, fontSize: 13 }}>{a.meaning}</Text>}
               </Pressable>
             ))}
           </ScrollView>
-          <Text style={{ color: p.mute, fontSize: 12, marginTop: 4 }}>Style: {dialectOf(s.lang, s.dialects[s.lang]).name}</Text>
         </View>
       )}
     </View>
   );
 }
 
+function Icon({ name, label, onPress, on }: { name: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void; on?: boolean }) {
+  return (
+    <Pressable onPress={onPress} style={st.icon} accessibilityLabel={label} accessibilityState={on === undefined ? undefined : { selected: on }}>
+      <Ionicons name={name} size={22} color={on ? BLUE : DIM} />
+    </Pressable>
+  );
+}
+
 const st = StyleSheet.create({
-  half: { flex: 1 },
-  ud: { transform: [{ rotate: '180deg' }] },
-  feed: { flexGrow: 1, justifyContent: 'flex-end', padding: 16, gap: 10 },
-  msg: { fontSize: 17, lineHeight: 23, opacity: 0.62 },
-  lastMsg: { fontSize: 30, lineHeight: 37, fontWeight: '700', opacity: 1 },
-  mine: { textAlign: 'right' },
-  mineV: { alignSelf: 'flex-end' },
-  pend: { opacity: 0.5, fontStyle: 'italic' },
-  sub: { color: RIVER_INK, opacity: 0.7, fontSize: 13, marginTop: 2 },
-  status: { fontSize: 15, fontStyle: 'italic', opacity: 0.85, minHeight: 20 },
-  themCtl: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingBottom: 8, gap: 8 },
-  iconBtn: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
-  bar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 8, paddingVertical: 6, backgroundColor: BAR },
-  barB: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, height: 44, borderRadius: 12 },
-  barOn: { backgroundColor: 'rgba(255,255,255,0.16)' },
-  barT: { color: '#F1ECE4', fontWeight: '700', fontSize: 14 },
-  typeRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, marginTop: 6 },
-  typeIn: { flex: 1, height: 48, borderRadius: 24, paddingHorizontal: 16, fontSize: 16, color: RIVER_INK, backgroundColor: 'rgba(255,255,255,0.16)' },
-  meCtl: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingTop: 6, paddingBottom: 8 },
-  talk: { width: 78, height: 78, borderRadius: 39, alignItems: 'center', justifyContent: 'center' },
-  talkOn: { borderWidth: 4, borderColor: 'rgba(255,255,255,0.7)' },
-  talkL: { color: RIVER_INK, fontWeight: '700', fontSize: 14, marginTop: 4 },
-  talkS: { color: RIVER_INK, opacity: 0.7, fontSize: 12 },
-  themMic: { width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center', backgroundColor: SUN_INK },
-  sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, padding: 16, paddingBottom: 36, borderTopLeftRadius: 20, borderTopRightRadius: 20, shadowColor: '#000', shadowOpacity: 0.35, shadowRadius: 20, elevation: 12 },
-  closeB: { borderWidth: 1, borderRadius: 12, paddingHorizontal: 16, height: 44, justifyContent: 'center' },
+  root: { flex: 1, backgroundColor: '#000' },
+  stage: { flex: 1, backgroundColor: '#000' },
+  top: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 6, paddingTop: 4, zIndex: 2 },
+  icon: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  langB: { height: 44, paddingHorizontal: 8, justifyContent: 'center' },
+  langT: { color: DIM, fontWeight: '600', fontSize: 14 },
+  lyrics: { flex: 1, justifyContent: 'flex-end', overflow: 'hidden', paddingHorizontal: 24, gap: 26, paddingBottom: 16 },
+  line: { alignItems: 'center' },
+  who: { color: BLUE, fontSize: 12, fontWeight: '600', marginBottom: 4 },
+  big: { color: '#fff', fontSize: 32, lineHeight: 38, fontWeight: '700', textAlign: 'center' },
+  bigOld: { fontSize: 21, lineHeight: 27 },
+  small: { color: DIM, fontSize: 16, lineHeight: 22, textAlign: 'center', marginTop: 8 },
+  heard: { color: '#fff', fontSize: 20, lineHeight: 27, textAlign: 'center' },
+  altB: { marginTop: 10, paddingHorizontal: 14, height: 36, borderRadius: 18, borderWidth: 1, borderColor: 'rgba(255,255,255,0.18)', justifyContent: 'center' },
+  altT: { color: DIM, fontSize: 13, fontWeight: '600' },
+  dock: { alignItems: 'center', gap: 12, paddingTop: 8, paddingBottom: 14 },
+  dockMid: { flex: 1, justifyContent: 'flex-start', marginTop: -60 },
+  micWrap: { width: 130, height: 130, alignItems: 'center', justifyContent: 'center' },
+  mic: { width: 96, height: 96, borderRadius: 48, backgroundColor: BLUE, alignItems: 'center', justifyContent: 'center' },
+  micGlow: { shadowColor: BLUE, shadowOpacity: 0.6, shadowRadius: 24, shadowOffset: { width: 0, height: 0 } },
+  micHold: { backgroundColor: BLUE_HI, transform: [{ scale: 1.12 }] },
+  micBusy: { backgroundColor: '#0C1A33' },
+  ring: { position: 'absolute', width: 124, height: 124, borderRadius: 62, borderWidth: 2, borderColor: BLUE },
+  spinner: { position: 'absolute', width: 116, height: 116, borderRadius: 58, borderWidth: 3, borderColor: 'transparent', borderTopColor: BLUE, borderRightColor: BLUE },
+  labelB: { color: '#fff', fontSize: 15, fontWeight: '600', textAlign: 'center' },
+  labelS: { color: DIM, fontSize: 15, textAlign: 'center' },
+  cancel: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 44, paddingHorizontal: 18, borderRadius: 22, borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.2)' },
+  cancelT: { color: '#fff', fontSize: 15, fontWeight: '600' },
+  toast: { position: 'absolute', alignSelf: 'center', backgroundColor: BLUE, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999 },
+  toastT: { color: '#000', fontWeight: '700', fontSize: 14 },
+  sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, padding: 16, backgroundColor: '#14171C', borderTopLeftRadius: 20, borderTopRightRadius: 20 },
+  closeB: { borderWidth: 1, borderColor: 'rgba(255,255,255,0.2)', borderRadius: 12, paddingHorizontal: 16, height: 44, justifyContent: 'center' },
+  alt: { borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)', backgroundColor: '#1C2027', borderRadius: 14, padding: 12, marginBottom: 8 },
 });
