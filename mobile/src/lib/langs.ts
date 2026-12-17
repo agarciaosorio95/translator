@@ -7,7 +7,7 @@ export type Who = 'auto' | 'olderM' | 'olderF' | 'peer' | 'younger' | 'child' | 
 type Dialect = { name: string; sub: string; speech: string; guide: string };
 type Lang = {
   name: string; native: string; title: string; defaultDialect: string;
-  welcome: string; listening: string;
+  welcome: string; listening: string; hold: string; holding: string;
   dialects: Record<string, Dialect>;
   who: Record<Who, string>;
 };
@@ -17,6 +17,7 @@ export const LANGS: Record<LangCode, Lang> = {
     name: 'Vietnamese', native: 'Tiếng Việt', title: 'Viet ⇄ English', defaultDialect: 'central',
     welcome: 'Xin chào! Tôi sẽ dịch cho chúng ta. Bạn cứ nói tiếng Việt nhé.',
     listening: 'Đang nghe… cứ nói tiếng Việt',
+    hold: 'Giữ nút để nói', holding: 'Đang ghi… thả ra khi nói xong',
     dialects: {
       north: { name: 'Hà Nội', sub: 'Northern', speech: 'vi-VN',
         guide: 'Use natural Northern (Hà Nội) Vietnamese: e.g. "vâng/ạ", "bố/mẹ", "ô tô", "thìa", "bát", "không", "thế nào", "nhé".' },
@@ -40,6 +41,7 @@ export const LANGS: Record<LangCode, Lang> = {
     name: 'Spanish', native: 'Español', title: 'Español ⇄ English', defaultDialect: 'mx',
     welcome: '¡Hola! Voy a traducir para nosotros. Habla en español cuando quieras.',
     listening: 'Escuchando… habla en español',
+    hold: 'Mantén presionado para hablar', holding: 'Grabando… suelta cuando termines',
     dialects: {
       mx: { name: 'México', sub: 'Mexican', speech: 'es-MX',
         guide: 'Use natural Mexican Spanish: "ustedes" (never vosotros), "carro", "celular", "computadora", "ahorita", "¿mande?", "platicar". Understand Mexican slang in input (chido, güey, neta, qué onda, órale).' },

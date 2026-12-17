@@ -68,10 +68,45 @@ export default function ConversationScreen({ onExit, onSettings }: Props) {
     } catch (e) { update(id, { failed: true }); fail(e); }
   }
 
-  function talk() {
+  const noVoice = () => fail({ message: 'Add an OpenAI key in Settings to talk. You can still type with the keyboard button.', code: 'nokey' });
+  const press = useRef({ t: 0, armed: false });
+  const [holding, setHolding] = useState<'me' | 'them' | null>(null);
+  const [themHint, setThemHint] = useState(false);
+
+  /** Press and hold to talk: records only while the button is held, sends on release. */
+  function pressIn(who: 'me' | 'them') {
     Keyboard.dismiss(); setTyping(false);
-    if (live.current || listener.active) { live.current = false; listener.stop(true); return; }
-    if (!canVoice) { fail({ message: 'Add an OpenAI key in Settings to talk. You can still type with the keyboard button.', code: 'nokey' }); return; }
+    press.current = { t: Date.now(), armed: false };
+    if (!canVoice || live.current) return; // a tap while hands-free is on stops it (see pressOut)
+    stopSpeaking();
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    press.current.armed = true;
+    setHolding(who);
+    listener.start({
+      continuous: false, manual: true, expect: who === 'them' ? s.lang : 'auto', lang: s.lang, keys: sttKeys(s),
+      onHeard: h => add(h.text, who === 'them' || h.lang === sRef.current.lang ? 'them' : 'me'),
+      onError: fail,
+    });
+  }
+  function pressOut(who: 'me' | 'them') {
+    const held = Date.now() - press.current.t;
+    setHolding(null);
+    if (!canVoice) { noVoice(); return; }
+    if (live.current) { live.current = false; listener.stop(true); return; }
+    if (!press.current.armed) return;
+    if (held < 450) { // a quick tap, not a hold
+      listener.stop(false);
+      if (who === 'me') handsFree();
+      else { setThemHint(true); setTimeout(() => setThemHint(false), 2500); }
+      return;
+    }
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    listener.stop(true);
+  }
+
+  /** Tap: hands-free mode, keeps listening and cuts at pauses (best in quiet places). */
+  function handsFree() {
+    if (!canVoice) { noVoice(); return; }
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
     live.current = true;
     listener.start({
@@ -96,8 +131,12 @@ export default function ConversationScreen({ onExit, onSettings }: Props) {
 
   const last = msgs.slice(-14);
   const listening = listener.state !== 'idle';
-  const status = listener.state === 'listening' ? 'Listening… just talk, in either language' : listener.state === 'transcribing' ? 'Transcribing…' : '';
-  const statusThem = listener.state === 'listening' ? L.listening : listener.state === 'transcribing' ? '…' : '';
+  const status = holding === 'me' ? 'Recording… let go when you’re done'
+    : holding === 'them' ? 'They’re talking…'
+    : listener.state === 'listening' ? 'Hands-free: listening to both of you. Tap Talk to stop.'
+    : listener.state === 'transcribing' ? 'Transcribing…' : '';
+  const statusThem = holding === 'them' ? L.holding : themHint ? L.hold
+    : listener.state === 'listening' && !holding ? L.listening : listener.state === 'transcribing' ? '…' : '';
 
   return (
     <View style={{ flex: 1, backgroundColor: BAR }}>
@@ -113,7 +152,13 @@ export default function ConversationScreen({ onExit, onSettings }: Props) {
             })}
           </ScrollView>
           <View style={st.themCtl}>
-            <Text style={[st.status, { color: SUN_INK }]} numberOfLines={1}>{statusThem}</Text>
+            {canVoice && (
+              <Pressable onPressIn={() => pressIn('them')} onPressOut={() => pressOut('them')} accessibilityLabel={L.hold}
+                style={[st.themMic, holding === 'them' && st.talkOn]}>
+                <Ionicons name="mic" size={30} color={SUN} />
+              </Pressable>
+            )}
+            <Text style={[st.status, { color: SUN_INK, flex: 1 }]} numberOfLines={2}>{statusThem || (canVoice ? L.hold : '')}</Text>
             <Pressable onPress={() => { const m = [...msgs].reverse().find(m => m.who === 'me' && m.x); if (m) say(m.x!, s.lang, s.lang, s.dialects[s.lang], s.rate); }}
               style={st.iconBtn} accessibilityLabel="Read aloud"><Ionicons name="volume-high" size={26} color={SUN_INK} /></Pressable>
           </View>
@@ -140,7 +185,7 @@ export default function ConversationScreen({ onExit, onSettings }: Props) {
           <ScrollView ref={botRef} style={{ flex: 1 }} contentContainerStyle={st.feed} onContentSizeChange={() => botRef.current?.scrollToEnd({ animated: true })}>
             {last.length === 0 && (
               <Text style={[st.msg, st.lastMsg, { color: RIVER_INK }]}>
-                {canVoice ? 'Tap Talk once, then just talk. Either of you, in either language.' : 'Add an OpenAI key in Settings to talk, or tap the keyboard to type.'}
+                {canVoice ? 'Hold Talk while you speak and let go when you’re done. They hold the button on their side.' : 'Add an OpenAI key in Settings to talk, or tap the keyboard to type.'}
               </Text>
             )}
             {last.map((m, i) => {
@@ -168,10 +213,13 @@ export default function ConversationScreen({ onExit, onSettings }: Props) {
               <Ionicons name="keypad-outline" size={26} color={RIVER_INK} />
             </Pressable>
             <View style={{ alignItems: 'center' }}>
-              <Pressable onPress={talk} style={[st.talk, { backgroundColor: p.red }, listening && st.talkOn]} accessibilityLabel={listening ? 'Stop listening' : 'Talk'}>
-                <Ionicons name={listening ? 'stop' : 'mic'} size={36} color="#fff" />
+              <Pressable onPressIn={() => pressIn('me')} onPressOut={() => pressOut('me')}
+                style={[st.talk, { backgroundColor: p.red }, (holding === 'me' || live.current) && st.talkOn, holding === 'me' && { transform: [{ scale: 1.1 }] }]}
+                accessibilityLabel="Hold to talk, or tap for hands-free" accessibilityHint="Hold while you speak and let go when you are done">
+                <Ionicons name={live.current && listening ? 'stop' : 'mic'} size={36} color="#fff" />
               </Pressable>
-              <Text style={st.talkL}>{listening ? 'Listening' : 'Talk'}</Text>
+              <Text style={st.talkL}>{holding === 'me' ? 'Let go to send' : live.current && listening ? 'Hands-free on' : 'Hold to talk'}</Text>
+              {!holding && !live.current && <Text style={st.talkS}>tap for hands-free</Text>}
             </View>
             <Pressable onPress={() => { const m = [...msgs].reverse().find(m => m.who === 'them' && m.en); if (m) say(m.en!, 'en', s.lang, s.dialects[s.lang], s.rate); }}
               style={st.iconBtn} accessibilityLabel="Read the last English line aloud"><Ionicons name="volume-high" size={26} color={RIVER_INK} /></Pressable>
@@ -227,6 +275,8 @@ const st = StyleSheet.create({
   talk: { width: 78, height: 78, borderRadius: 39, alignItems: 'center', justifyContent: 'center' },
   talkOn: { borderWidth: 4, borderColor: 'rgba(255,255,255,0.7)' },
   talkL: { color: RIVER_INK, fontWeight: '700', fontSize: 14, marginTop: 4 },
+  talkS: { color: RIVER_INK, opacity: 0.7, fontSize: 12 },
+  themMic: { width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center', backgroundColor: SUN_INK },
   sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, padding: 16, paddingBottom: 36, borderTopLeftRadius: 20, borderTopRightRadius: 20, shadowColor: '#000', shadowOpacity: 0.35, shadowRadius: 20, elevation: 12 },
   closeB: { borderWidth: 1, borderRadius: 12, paddingHorizontal: 16, height: 44, justifyContent: 'center' },
 });
